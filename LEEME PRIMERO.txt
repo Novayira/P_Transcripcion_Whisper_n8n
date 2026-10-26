@@ -1,0 +1,134 @@
+=====================================================================
+          TRANSCRIPTOR DE AUDIO  -  Guía rápida
+=====================================================================
+
+Convierte audios (notas de voz, reuniones, clases, entrevistas...)
+en texto. Funciona en TU portátil: los audios no se envían a Internet
+y es gratis.
+
+
+---------------------------------------------------------------------
+ ANTES DE EMPEZAR
+---------------------------------------------------------------------
+
+ - Windows 10 u 11.
+ - Al menos 8 GB de memoria RAM y 10 GB libres en el disco.
+ - Conexión a Internet SOLO para la instalación.
+ - Permiso para instalar programas (te pedirá una ventana de
+   administrador).
+
+
+---------------------------------------------------------------------
+ INSTALACIÓN (solo la primera vez)
+---------------------------------------------------------------------
+
+ 1. Descomprime el ZIP en  C:\Transcriptor
+    (clic derecho en el ZIP > "Extraer todo..." > escribe C:\Transcriptor)
+
+    IMPORTANTE: no lo dejes en el Escritorio, en Descargas ni en
+    OneDrive; puede dar problemas.
+
+ 2. Abre la carpeta C:\Transcriptor y haz doble clic en:
+
+        1-INSTALAR.bat
+
+    Si Windows muestra "Windows protegió su PC", pulsa
+    "Más información" y después "Ejecutar de todas formas".
+
+ 3. Si no tienes Docker Desktop (el programa que hace funcionar el
+    transcriptor), el instalador te preguntará si quieres instalarlo.
+    Escribe S y pulsa Enter. Cuando termine:
+       a) REINICIA el ordenador.
+       b) Abre "Docker Desktop" desde el menú Inicio.
+       c) Acepta las condiciones. No hace falta crear cuenta ni
+          iniciar sesión: puedes saltarte ese paso ("Skip").
+          Si te pide instalar o actualizar WSL, acepta.
+       d) Vuelve a hacer doble clic en 1-INSTALAR.bat
+
+ 4. Espera. La primera vez tarda entre 10 y 30 minutos porque
+    descarga los programas (unos 3 GB). No cierres la ventana negra.
+
+ 5. Al terminar se abrirá el navegador con el formulario. ¡Listo!
+
+
+---------------------------------------------------------------------
+ USO DIARIO
+---------------------------------------------------------------------
+
+ ARRANCAR:   doble clic en  2-INICIAR.bat
+             (abre Docker si hace falta y después el formulario)
+
+ TRANSCRIBIR:
+   1. En el formulario, pulsa "Seleccionar archivo" y elige el audio.
+      Formatos: mp3, wav, m4a (notas de voz), ogg (WhatsApp), flac,
+      webm, mp4.
+   2. Idioma: si no eliges nada, se transcribe en ESPAÑOL.
+   3. Pulsa "Transcribir" y espera SIN CERRAR la página.
+      Como referencia, un audio de 3 minutos tarda alrededor de
+      1 minuto (depende del portátil).
+   4. Verás el texto en pantalla y se descargará un archivo .txt
+      en tu carpeta Descargas.
+      También se guarda una copia en:
+         C:\Transcriptor\shared-data\transcripciones
+
+   Si cerraste el navegador, vuelve al formulario con doble clic en
+   "Abrir transcriptor".
+
+ APAGAR:     doble clic en  3-PARAR.bat  cuando termines, para que el
+             portátil no gaste memoria. Tus transcripciones no se
+             borran.
+
+
+---------------------------------------------------------------------
+ CONSEJOS
+---------------------------------------------------------------------
+
+ - Funciona mejor con voz hablada y clara. Con música de fondo o
+   canciones comete bastantes errores.
+ - Los nombres propios y palabras técnicas a veces salen mal escritos:
+   revisa el texto.
+ - Si el audio está en inglés u otro idioma, elígelo en "Idioma del
+   audio" (o "Detección automática").
+
+
+---------------------------------------------------------------------
+ SI ALGO FALLA
+---------------------------------------------------------------------
+
+ - "El formulario no carga" / "No se puede acceder a este sitio":
+     Haz doble clic en 2-INICIAR.bat y espera a que termine.
+
+ - "Docker no ha arrancado a tiempo":
+     Abre Docker Desktop desde el menú Inicio, espera a que abajo a la
+     izquierda ponga "Engine running" y vuelve a ejecutar el .bat.
+
+ - La transcripción sale en otro idioma:
+     Elige el idioma correcto en el formulario.
+
+ - La instalación se cortó a medias (por ejemplo, sin Internet):
+     Vuelve a ejecutar 1-INSTALAR.bat. Continúa donde se quedó.
+
+ - Si sigue sin funcionar, haz una captura de la ventana negra y
+   envíasela a quien te pasó el transcriptor.
+
+
+---------------------------------------------------------------------
+ DESINSTALAR
+---------------------------------------------------------------------
+
+ Doble clic en  4-DESINSTALAR.bat  y escribe SI.
+ Libera unos 7 GB. No borra la carpeta shared-data (tus audios y
+ transcripciones). Docker Desktop se quita aparte desde
+ Configuración > Aplicaciones.
+
+
+---------------------------------------------------------------------
+ PARA CURIOSOS
+---------------------------------------------------------------------
+
+ - Formulario:       http://localhost:5678/form/transcribir
+ - Panel de n8n:     http://localhost:5678  (la primera vez pide crear
+                     una cuenta; es local, no se envía a ningún sitio)
+ - API de Whisper:   http://localhost:9000/docs
+ - Documentación técnica: README.md y la carpeta docs\
+   (se pueden abrir con el Bloc de notas)

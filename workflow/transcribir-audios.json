@@ -1,0 +1,96 @@
+{
+  "id": "CeoTqc1yeGU1nGMg",
+  "name": "Transcribir audios con Whisper",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "6f0d4a1e-1b2c-4d3e-8f90-a1b2c3d4e501",
+      "name": "Ejecutar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "fileSelector": "/shared/audios/*.{mp3,wav,m4a,ogg,flac,webm,mp4}",
+        "options": {}
+      },
+      "id": "6f0d4a1e-1b2c-4d3e-8f90-a1b2c3d4e502",
+      "name": "Leer audios",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://whisper:9000/transcribe",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "id": "6f0d4a1e-1b2c-4d3e-8f90-a1b2c3d4e503",
+      "name": "Transcribir con Whisper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "transcription",
+        "options": {
+          "fileName": "={{ $('Leer audios').item.binary.data.fileName.replace(/\\.[^.]+$/, '') }}.txt"
+        }
+      },
+      "id": "6f0d4a1e-1b2c-4d3e-8f90-a1b2c3d4e504",
+      "name": "Convertir a texto",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/shared/transcripciones/{{ $('Leer audios').item.binary.data.fileName.replace(/\\.[^.]+$/, '') }}.txt",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "6f0d4a1e-1b2c-4d3e-8f90-a1b2c3d4e505",
+      "name": "Guardar transcripción",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [880, 0]
+    }
+  ],
+  "connections": {
+    "Ejecutar manualmente": {
+      "main": [[{ "node": "Leer audios", "type": "main", "index": 0 }]]
+    },
+    "Leer audios": {
+      "main": [[{ "node": "Transcribir con Whisper", "type": "main", "index": 0 }]]
+    },
+    "Transcribir con Whisper": {
+      "main": [[{ "node": "Convertir a texto", "type": "main", "index": 0 }]]
+    },
+    "Convertir a texto": {
+      "main": [[{ "node": "Guardar transcripción", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

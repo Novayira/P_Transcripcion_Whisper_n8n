@@ -1,0 +1,18 @@
+# Claves privadas de cada instalación (se generan con 1-INSTALAR.bat)
+.env
+
+# Audios y transcripciones de cada usuario (se conservan solo las carpetas)
+shared-data/*
+!shared-data/audios/
+!shared-data/transcripciones/
+shared-data/audios/*
+shared-data/transcripciones/*
+!shared-data/**/.gitkeep
+
+# ZIP generado por scripts/crear-zip.ps1
+*.zip
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,142 @@
+{
+  "id": "Dbqa9QP06vsMRI5I",
+  "name": "Formulario web para transcribir audio",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "transcribir",
+        "formTitle": "Transcribir audio",
+        "formDescription": "Sube un archivo de audio y Whisper lo convertirá en texto. Se procesa en este ordenador: el audio no sale de tu equipo. Los audios largos pueden tardar varios minutos; no cierres la página.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Audio",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".mp3,.wav,.m4a,.ogg,.flac,.webm,.mp4",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Idioma del audio (si no eliges ninguno: Español)",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Español" },
+                  { "option": "Inglés" },
+                  { "option": "Detección automática" }
+                ]
+              },
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {
+          "path": "transcribir",
+          "buttonLabel": "Transcribir"
+        }
+      },
+      "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f601",
+      "name": "Formulario",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "webhookId": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f6aa"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://whisper:9000/transcribe",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "language",
+              "value": "={{ { 'Español': 'es', 'Inglés': 'en', 'Detección automática': 'auto' }[$json['Idioma del audio (si no eliges ninguno: Español)']] ?? 'es' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "={{ Object.keys($binary)[0] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f602",
+      "name": "Transcribir con Whisper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "transcription",
+        "options": {
+          "fileName": "={{ Object.values($('Formulario').item.binary)[0].fileName.replace(/\\.[^.]+$/, '') }}.txt"
+        }
+      },
+      "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f603",
+      "name": "Convertir a texto",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/shared/transcripciones/{{ Object.values($('Formulario').item.binary)[0].fileName.replace(/\\.[^.]+$/, '') }}.txt",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f604",
+      "name": "Guardar transcripción",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "returnBinary",
+        "inputDataFieldName": "data",
+        "completionTitle": "Transcripción lista",
+        "completionMessage": "={{ $('Transcribir con Whisper').item.json.transcription.trim() }}\n\n(El archivo .txt con la transcripción se ha descargado automáticamente en tu carpeta de Descargas.)",
+        "options": {}
+      },
+      "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f605",
+      "name": "Mostrar resultado",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [880, 0],
+      "webhookId": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f6bb"
+    }
+  ],
+  "connections": {
+    "Formulario": {
+      "main": [[{ "node": "Transcribir con Whisper", "type": "main", "index": 0 }]]
+    },
+    "Transcribir con Whisper": {
+      "main": [[{ "node": "Convertir a texto", "type": "main", "index": 0 }]]
+    },
+    "Convertir a texto": {
+      "main": [[{ "node": "Guardar transcripción", "type": "main", "index": 0 }]]
+    },
+    "Guardar transcripción": {
+      "main": [[{ "node": "Mostrar resultado", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
