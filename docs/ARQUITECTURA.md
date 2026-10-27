@@ -7,9 +7,9 @@ Cómo están conectadas las piezas, dónde se guarda cada cosa y por qué está 
 ```
                       Tu portátil (Windows)
  ┌───────────────────────────────────────────────────────────────────┐
- │  Navegador                                                        │
- │     │ http://localhost:5678/form/transcribir                      │
- │     ▼                                                             │
+ │  Navegador ── http://localhost:9000 (interfaz principal) ─┐       │
+ │     │ http://localhost:5678/form/transcribir (sencillo)   │       │
+ │     ▼                                                     │       │
  │  Docker Desktop (WSL2) — proyecto "transcriptor"                  │
  │  ┌─────────────────────────────────────────────────────────────┐  │
  │  │ red interna: video-kit-network                              │  │
@@ -56,8 +56,11 @@ Herramienta de automatización con editor visual. Aquí aloja el **formulario we
 
 La versión está **fijada** (no `latest`) porque los flujos se construyeron y probaron en la 2.44.6; versiones nuevas cambian a menudo los nodos.
 
-### Whisper (imagen propia, `whisper/Dockerfile`)
-Modelo de voz a texto de OpenAI envuelto en una API web mínima.
+### Whisper (imagen propia `transcriptor-whisper`, `whisper/Dockerfile`)
+Modelo de voz a texto de OpenAI envuelto en una aplicación FastAPI que ofrece:
+
+- la **interfaz web** principal y su API (cola, historial, edición, exportación): ver [INTERFAZ.md](INTERFAZ.md);
+- el endpoint `/transcribe` que usan los flujos de n8n.
 
 | Capa | Versión | Nota |
 |---|---|---|
@@ -65,6 +68,7 @@ Modelo de voz a texto de OpenAI envuelto en una API web mínima.
 | PyTorch | `2.14.1` (índice **CPU**) | La versión por defecto arrastra varios GB de librerías NVIDIA CUDA inútiles sin GPU |
 | FastAPI / Uvicorn | `0.159.1` / `0.54.0` | Servidor web de la API |
 | Whisper | commit `86098128c0b4f24f0e2aa2994de830614b474227` | Fijado para que todos instalen lo mismo |
+| python-docx | `1.1.2` | Exportación a Word |
 | Modelo | `base` (~140 MB) | Se descarga al primer arranque y se guarda en el volumen `whisper_storage` |
 
 ## API de Whisper
@@ -76,12 +80,15 @@ Modelo de voz a texto de OpenAI envuelto en una API web mínima.
 | `language` | `es`, `en`, `fr`… o `auto` | `es` | Idioma del audio. `auto` deja que Whisper lo detecte escuchando **solo los primeros 30 s** |
 | `transcriptType` | `segment`, `word` | `segment` | Marcas de tiempo por frase o por palabra |
 | `returnTimestamps` | `true`, `false` | `false` | Añade inicio/fin de cada fragmento (útil para subtítulos) |
+| `origen` | texto | `api` | Cómo se muestra en el historial (`formulario`, `carpeta`…) |
 
-Respuesta:
+Respuesta (`id` es la entrada del historial: `http://localhost:9000/#/t/<id>`):
 
 ```json
-{ "language": "es", "transcription": " Hola, esto es una prueba ...", "timestamps": [ ... ] }
+{ "language": "es", "id": "20261027-092850-62a48d", "transcription": "Hola, esto es una prueba ...", "timestamps": [ ... ] }
 ```
+
+La petición espera a que termine la transcripción, incluida la espera en cola si hay otros audios delante.
 
 Prueba desde PowerShell (sin n8n):
 
@@ -91,17 +98,17 @@ curl.exe -F "file=@C:\ruta\mi-audio.mp3" "http://localhost:9000/transcribe?langu
 
 Detalles de `main.py`:
 - El modelo se carga una vez al arrancar (`whisper.load_model("base")`).
-- Cada audio recibido se guarda en `/shared/<nombre>` (raíz de `shared-data`) y **no se borra** (la línea `os.remove` está comentada).
-- La API procesa un audio cada vez; peticiones simultáneas esperan su turno.
-- El endpoint `/ffmpeg` del proyecto original está **desactivado**: permitía ejecutar comandos arbitrarios.
+- Cada audio recibido (de la interfaz o de n8n) se guarda en `shared-data\historial\<id>\` junto con su transcripción; se borra al borrar la entrada desde la interfaz.
+- Se procesa un audio cada vez en un hilo de trabajo; el resto espera en una cola compartida.
+- El endpoint `/ffmpeg` del proyecto original se ha **eliminado**: permitía ejecutar comandos arbitrarios.
 
 ## Datos y persistencia
 
 | Dónde | Qué contiene | Se borra con… |
 |---|---|---|
-| `shared-data\transcripciones\` (carpeta normal) | Todos los `.txt` | Nunca automáticamente |
+| `shared-data\historial\` (carpeta normal) | Audio + datos (`datos.json`) de cada transcripción | Al borrarla desde la interfaz |
+| `shared-data\transcripciones\` (carpeta normal) | Copia `.txt` de cada transcripción | Al borrarla desde la interfaz |
 | `shared-data\audios\` | Audios para el flujo por carpeta | Nunca automáticamente |
-| `shared-data\` (raíz) | Copia de cada audio que recibió Whisper | Nunca automáticamente (borrar a mano) |
 | Volumen `transcriptor_postgres_storage` | Flujos, cuenta n8n, ejecuciones | `4-DESINSTALAR.bat` (`down -v`) |
 | Volumen `transcriptor_n8n_storage` | Configuración interna de n8n | `4-DESINSTALAR.bat` |
 | Volumen `transcriptor_whisper_storage` | Modelo descargado | `4-DESINSTALAR.bat` |
@@ -116,13 +123,15 @@ Todos los contenedores tienen `restart: unless-stopped`: si Docker Desktop arran
 | Claves aleatorias por instalación (`.env` generado) | El `.env` original traía contraseñas públicas de ejemplo |
 | `.env` fuera del ZIP y en `.gitignore` | Cada instalación tiene sus propias claves; no se comparten |
 | Puertos ligados a `127.0.0.1` | Evita que otros equipos de la Wi-Fi accedan a n8n o a la API |
-| `/ffmpeg` desactivado | Ejecución remota de comandos (la comprobación `startswith("ffmpeg ")` se salta con `;` porque usa `shell=True`) |
+| `/ffmpeg` eliminado | Ejecución remota de comandos (la comprobación `startswith("ffmpeg ")` se salta con `;` porque usa `shell=True`) |
+| Ids del historial validados con una expresión regular | Nadie puede pedir `/api/transcripciones/../../etc` y leer archivos fuera del historial |
+| Interfaz sin recursos externos | No hay peticiones a Internet desde la página |
 | `N8N_RESTRICT_FILE_ACCESS_TO=/shared` | n8n solo puede leer/escribir en `shared-data` |
 | Telemetría de n8n desactivada | Privacidad |
 
-El formulario **no pide contraseña**; es aceptable porque solo es accesible desde el propio equipo.
+Ni la interfaz ni el formulario **piden contraseña**; es aceptable porque solo son accesibles desde el propio equipo.
 
 ## Cambiar el modelo o usar GPU
 
-- **Modelo más preciso**: en `whisper/app/main.py` cambiar `"base"` por `"small"` (≈ 2-3 veces más lento) o `"medium"` (mucho más lento en CPU, necesita ~5 GB de RAM). Después reconstruir: `$env:COMPOSE_BAKE="false"; docker compose up -d --build whisper`.
+- **Modelo más preciso**: en `whisper/app/main.py` cambiar `"base"` por `"small"` (≈ 2-3 veces más lento) o `"medium"` (mucho más lento en CPU, necesita ~5 GB de RAM). Después reconstruir: `docker build -t transcriptor-whisper .\whisper; docker compose up -d`. Las transcripciones anteriores conservan el modelo con que se hicieron (campo `modelo`).
 - **GPU NVIDIA**: quitar `--index-url .../cpu` del `Dockerfile` (instalar torch con CUDA) y descomentar el bloque `deploy:` de `docker-compose.yml`. No probado en este proyecto.

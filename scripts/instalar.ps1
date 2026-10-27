@@ -60,8 +60,10 @@ New-Item -ItemType Directory -Force 'shared-data\audios', 'shared-data\transcrip
 Escribir-Paso 'Paso 3 de 5: descargando y preparando los programas'
 Write-Host '   La PRIMERA vez tarda entre 10 y 30 minutos (descarga unos 3 GB).'
 Write-Host '   No cierres esta ventana aunque parezca parada.'
-$env:COMPOSE_BAKE = 'false'
-docker compose up -d --build
+# La imagen se construye con "docker build": Docker Compose v5 siempre usa "bake",
+# que falla de forma intermitente en Windows ("failed to execute bake: exit status 1")
+docker build -t transcriptor-whisper .\whisper
+if ($LASTEXITCODE -eq 0) { docker compose up -d }
 if ($LASTEXITCODE -ne 0) {
     Escribir-Error 'Ha fallado la descarga o el arranque. Revisa tu conexión a Internet y vuelve a ejecutar 1-INSTALAR.bat'
     Terminar 1
@@ -74,7 +76,7 @@ if (-not (Esperar-Url 'http://localhost:5678/healthz' 300 'Arrancando n8n')) {
     Terminar 1
 }
 Escribir-Ok 'n8n listo.'
-if (-not (Esperar-Url 'http://localhost:9000/docs' 900 'Arrancando Whisper (la primera vez descarga el modelo de voz)')) {
+if (-not (Esperar-Url $UrlEstadoWhisper 900 'Arrancando Whisper (la primera vez descarga el modelo de voz)')) {
     Escribir-Error 'Whisper no responde. Prueba a ejecutar 2-INICIAR.bat en unos minutos.'
     Terminar 1
 }
@@ -99,9 +101,10 @@ Escribir-Ok 'Formulario activo.'
 
 # --- Fin --------------------------------------------------------------------
 Escribir-Titulo 'INSTALACIÓN TERMINADA'
-Write-Host "   Formulario para transcribir:  $UrlFormulario" -ForegroundColor Green
+Write-Host "   Transcriptor:         $UrlInterfaz" -ForegroundColor Green
 Write-Host '   (también con doble clic en "Abrir transcriptor")'
+Write-Host "   Formulario sencillo:  $UrlFormulario"
 Write-Host ''
 Write-Host '   Cada día:  2-INICIAR.bat para arrancar  |  3-PARAR.bat para apagar'
-Start-Process $UrlFormulario
+Start-Process $UrlInterfaz
 Terminar 0

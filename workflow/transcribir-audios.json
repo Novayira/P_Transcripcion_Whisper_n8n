@@ -25,6 +25,15 @@
       "parameters": {
         "method": "POST",
         "url": "http://whisper:9000/transcribe",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "origen",
+              "value": "carpeta"
+            }
+          ]
+        },
         "sendBody": true,
         "contentType": "multipart-form-data",
         "bodyParameters": {

@@ -58,6 +58,8 @@ services:
         condition: service_healthy
 
   whisper:
+    # Built beforehand by scripts/instalar.ps1 with "docker build -t transcriptor-whisper ./whisper"
+    image: transcriptor-whisper
     build:
       context: ./whisper
     hostname: whisper

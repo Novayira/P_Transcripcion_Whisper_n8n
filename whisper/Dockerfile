@@ -12,6 +12,9 @@ RUN pip install --upgrade pip && \
 RUN pip install "fastapi[all]==0.159.1" "uvicorn==0.54.0" \
     "git+https://github.com/openai/whisper.git@86098128c0b4f24f0e2aa2994de830614b474227"
 
+# Word (.docx) export for the web interface
+RUN pip install "python-docx==1.1.2"
+
 # Copy the application code
 COPY ./app /app
 

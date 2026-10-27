@@ -6,7 +6,7 @@
       "parameters": {
         "path": "transcribir",
         "formTitle": "Transcribir audio",
-        "formDescription": "Sube un archivo de audio y Whisper lo convertirá en texto. Se procesa en este ordenador: el audio no sale de tu equipo. Los audios largos pueden tardar varios minutos; no cierres la página.",
+        "formDescription": "Sube un archivo de audio y Whisper lo convertirá en texto. Se procesa en este ordenador: el audio no sale de tu equipo.\n\nTarda aproximadamente 1/5 de lo que dura el audio (una reunión de 1 hora, unos 12 minutos). No cierres la página mientras tanto.\n\n¿Varios audios a la vez, historial, reproductor o corregir el texto? Usa la <a href=\"http://localhost:9000\">interfaz completa</a>.",
         "formFields": {
           "values": [
             {
@@ -32,7 +32,9 @@
         },
         "options": {
           "path": "transcribir",
-          "buttonLabel": "Transcribir"
+          "buttonLabel": "Transcribir",
+          "appendAttribution": false,
+          "customCss": ":root{--font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;--color-background:#f6f7fb;--color-card-border:#dfe3ec;--color-card-shadow:rgba(20,24,40,.06);--color-header:#1c2030;--color-label:#1c2030;--color-header-subtext:#5b6275;--color-html-text:#5b6275;--color-html-link:#4f46e5;--color-link:#8a90a2;--color-input-border:#dfe3ec;--color-input-text:#1c2030;--color-focus-border:#4f46e5;--color-submit-btn-bg:#4f46e5;--color-required:#4f46e5;--border-radius-card:12px;--card-border-radius:12px;--border-radius-input:8px;--font-size-header:24px;--font-size-paragraph:15px;--font-size-label:15px;--container-width:520px}"
         }
       },
       "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f601",
@@ -49,6 +51,10 @@
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
+            {
+              "name": "origen",
+              "value": "formulario"
+            },
             {
               "name": "language",
               "value": "={{ { 'Español': 'es', 'Inglés': 'en', 'Detección automática': 'auto' }[$json['Idioma del audio (si no eliges ninguno: Español)']] ?? 'es' }}"
@@ -109,8 +115,11 @@
         "respondWith": "returnBinary",
         "inputDataFieldName": "data",
         "completionTitle": "Transcripción lista",
-        "completionMessage": "={{ $('Transcribir con Whisper').item.json.transcription.trim() }}\n\n(El archivo .txt con la transcripción se ha descargado automáticamente en tu carpeta de Descargas.)",
-        "options": {}
+        "completionMessage": "={{ $('Transcribir con Whisper').item.json.transcription.trim() }}\n\n(El archivo .txt con la transcripción se ha descargado automáticamente en tu carpeta de Descargas.)\n\n<a href=\"http://localhost:9000/#/t/{{ $('Transcribir con Whisper').item.json.id }}\">Abrir en la interfaz completa</a> para escucharlo, corregirlo o descargarlo en Word.",
+        "options": {
+          "appendAttribution": false,
+          "customCss": ":root{--font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;--color-background:#f6f7fb;--color-card-border:#dfe3ec;--color-card-shadow:rgba(20,24,40,.06);--color-header:#1c2030;--color-label:#1c2030;--color-header-subtext:#5b6275;--color-html-text:#1c2030;--color-html-link:#4f46e5;--color-link:#8a90a2;--color-focus-border:#4f46e5;--color-submit-btn-bg:#4f46e5;--border-radius-card:12px;--card-border-radius:12px;--font-size-header:24px;--font-size-paragraph:15px;--container-width:640px}"
+        }
       },
       "id": "7a1e5b2f-2c3d-4e4f-9a01-b2c3d4e5f605",
       "name": "Mostrar resultado",

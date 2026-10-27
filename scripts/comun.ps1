@@ -6,6 +6,8 @@ $ErrorActionPreference = 'Continue'
 $Raiz = Split-Path -Parent $PSScriptRoot
 Set-Location $Raiz
 
+$UrlInterfaz = 'http://localhost:9000'
+$UrlEstadoWhisper = 'http://localhost:9000/api/estado'
 $UrlFormulario = 'http://localhost:5678/form/transcribir'
 $DockerDesktopExe = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
 

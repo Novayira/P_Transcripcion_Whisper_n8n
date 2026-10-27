@@ -23,11 +23,13 @@ Formulario ─► Transcribir con Whisper ─► Convertir a texto ─► Guarda
 | Parámetro | Valor |
 |---|---|
 | Form Title | `Transcribir audio` |
-| Form Description | Texto explicativo (el audio no sale del equipo, no cerrar la página…) |
+| Form Description | Texto explicativo (el audio no sale del equipo, tiempo aproximado, no cerrar la página) y un enlace HTML a la interfaz completa (`<a href="http://localhost:9000">`). Admite HTML básico |
 | Campo 1 | Etiqueta `Audio`, tipo **File**, un solo archivo, obligatorio, tipos `.mp3,.wav,.m4a,.ogg,.flac,.webm,.mp4` |
 | Campo 2 | Etiqueta `Idioma del audio (si no eliges ninguno: Español)`, tipo **Dropdown**, opcional, opciones `Español`, `Inglés`, `Detección automática` |
 | Options → **Path** | `transcribir` |
 | Options → Button Label | `Transcribir` |
+| Options → Append n8n Attribution | **Desactivado** (quita "Form automated with n8n") |
+| Options → Custom Form Styling | CSS que redefine las variables de n8n (`--color-submit-btn-bg`, `--font-family`, radios…) con los colores de la interfaz web |
 
 > ⚠️ En n8n 2.x la ruta personalizada va en **Options → Path**. Si no se pone ahí, el formulario queda en `/form/<webhookId>` y `/form/transcribir` devuelve 404.
 
@@ -39,7 +41,7 @@ Formulario ─► Transcribir con Whisper ─► Convertir a texto ─► Guarda
 |---|---|
 | Method | `POST` |
 | URL | `http://whisper:9000/transcribe` (nombre del contenedor, no `localhost`) |
-| Send Query Parameters | `language` = expresión de abajo |
+| Send Query Parameters | `origen` = `formulario` (para el historial) y `language` = expresión de abajo |
 | Send Body | Sí, `Form-Data` (multipart) |
 | Body parameter | Tipo **n8n Binary File**, nombre `file`, *Input Data Field Name* = `{{ Object.keys($binary)[0] }}` |
 | Options → Timeout | `1800000` ms (30 min) |
@@ -52,7 +54,7 @@ Expresión del idioma (traduce la opción del desplegable a código; si no se el
 
 > Si cambias la etiqueta del desplegable, cambia también el nombre dentro de `$json['...']`.
 
-Salida: `{ "language": "es", "transcription": "..." }`.
+Salida: `{ "language": "es", "id": "<id del historial>", "transcription": "..." }`.
 
 ### Nodo 3 · Convertir a texto — `n8n-nodes-base.convertToFile` v1.1
 
@@ -82,7 +84,8 @@ Si ya existe un `.txt` con ese nombre, se sobrescribe.
 | On n8n Form Submission | **Return Binary File** (`returnBinary`) |
 | Input Data Field Name | `data` |
 | Completion Title | `Transcripción lista` |
-| Completion Message | `{{ $('Transcribir con Whisper').item.json.transcription.trim() }}` + nota de descarga |
+| Completion Message | `{{ $('Transcribir con Whisper').item.json.transcription.trim() }}` + nota de descarga + enlace `http://localhost:9000/#/t/{{ $('Transcribir con Whisper').item.json.id }}` ("Abrir en la interfaz completa") |
+| Options | Sin atribución de n8n y el mismo CSS que el formulario |
 
 `returnBinary` es lo que hace que el navegador **descargue el `.txt` automáticamente** a la vez que muestra el texto.
 
@@ -98,11 +101,13 @@ Ejecutar manualmente ─► Leer audios ─► Transcribir con Whisper ─► Co
 |---|---|---|
 | Ejecutar manualmente | `manualTrigger` v1 | — |
 | Leer audios | `readWriteFile` v1, *Read File(s) From Disk* | File Selector: `/shared/audios/*.{mp3,wav,m4a,ogg,flac,webm,mp4}` → un elemento por audio, binario `data` |
-| Transcribir con Whisper | `httpRequest` v4.2 | Igual que en el formulario, pero binario fijo `data` y **sin** parámetro `language` (la API usa `es` por defecto) |
+| Transcribir con Whisper | `httpRequest` v4.2 | Igual que en el formulario, pero binario fijo `data`, `origen` = `carpeta` y **sin** parámetro `language` (la API usa `es` por defecto) |
 | Convertir a texto | `convertToFile` v1.1 | `toText` de `transcription`; nombre `{{ $('Leer audios').item.binary.data.fileName.replace(/\.[^.]+$/, '') }}.txt` |
 | Guardar transcripción | `readWriteFile` v1, *Write File to Disk* | `/shared/transcripciones/<mismo nombre>.txt` |
 
-Uso: copiar audios en `shared-data\audios`, abrir el flujo y pulsar **Execute workflow**. Procesa **todos** los audios de la carpeta cada vez (no recuerda cuáles ya hizo).
+Uso: copiar audios en `shared-data\audios`, abrir el flujo y pulsar **Execute workflow**. Procesa **todos** los audios de la carpeta cada vez (no recuerda cuáles ya hizo). Cada audio aparece también en el historial de la interfaz con origen "Carpeta".
+
+> Desde que existe la interfaz web (que admite varios audios a la vez), este flujo sirve sobre todo como **ejemplo** y como base para automatizaciones.
 
 ---
 

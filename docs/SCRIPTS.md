@@ -38,21 +38,21 @@ Se puede ejecutar varias veces: continúa donde se quedó y no borra datos.
 | 0 | Avisa si la carpeta está en OneDrive o su ruta tiene caracteres no ASCII (problemas con montajes de Docker) |
 | 1 · Docker | Si no está instalado, ofrece instalarlo con `winget install --id Docker.DockerDesktop -e` (o abre la web si no hay winget), indica reiniciar y termina. Si está, se asegura de que el motor está en marcha |
 | 2 · Configuración | Si no existe `.env`, lo crea desde `.env.example` sustituyendo `POSTGRES_PASSWORD`, `N8N_ENCRYPTION_KEY` y `N8N_USER_MANAGEMENT_JWT_SECRET` por 64 caracteres hexadecimales aleatorios. Crea `shared-data\audios` y `shared-data\transcripciones` |
-| 3 · Contenedores | `COMPOSE_BAKE=false` + `docker compose up -d --build` |
-| 4 · Espera | `http://localhost:5678/healthz` (hasta 5 min) y `http://localhost:9000/docs` (hasta 15 min: la primera vez Whisper descarga el modelo) |
+| 3 · Contenedores | `docker build -t transcriptor-whisper .\whisper` y después `docker compose up -d`. No se usa `docker compose up --build`: Docker Compose v5 construye siempre con *bake*, que falla de forma intermitente en Windows |
+| 4 · Espera | `http://localhost:5678/healthz` (hasta 5 min) y `http://localhost:9000/api/estado` (hasta 15 min: la primera vez Whisper descarga el modelo) |
 | 5 · Flujos | Copia los dos JSON al contenedor, los importa (`n8n import:workflow`, con `N8N_RUNNERS_BROKER_PORT=5690`), publica el formulario (`publish:workflow --id=Dbqa9QP06vsMRI5I`), reinicia n8n y espera a que el formulario responda |
-| Fin | Abre el formulario en el navegador |
+| Fin | Abre la interfaz (`http://localhost:9000`) en el navegador |
 
 No crea cuenta de n8n: el formulario funciona sin ella. La cuenta solo se pide al abrir el panel (http://localhost:5678) para editar flujos, y es local.
 
 ## `iniciar.ps1`
-Comprueba que hay instalación (`.env` e imagen `transcriptor-whisper`; si falta, remite a `1-INSTALAR.bat`), asegura el motor de Docker, `docker compose up -d` **sin** `--build`, espera al formulario y a Whisper y abre el navegador.
+Comprueba que hay instalación (`.env` e imagen `transcriptor-whisper`; si falta, remite a `1-INSTALAR.bat`), asegura el motor de Docker, `docker compose up -d` **sin** `--build`, espera al formulario y a Whisper (`/api/estado`) y abre la interfaz en el navegador.
 
 ## `parar.ps1`
 `docker compose stop`: apaga los contenedores sin borrar nada. Docker Desktop sigue abierto (se puede cerrar desde el icono de la ballena).
 
 ## `desinstalar.ps1`
-Pide escribir `SI` y ejecuta `docker compose down -v --rmi all` (contenedores, volúmenes e imágenes del proyecto, ~7 GB) y borra `.env`. **No** toca `shared-data` ni desinstala Docker Desktop.
+Pide escribir `SI` y ejecuta `docker compose down -v --rmi all` (contenedores, volúmenes e imágenes del proyecto, ~7 GB) y borra `.env`. **No** toca `shared-data` (historial y `.txt`) ni desinstala Docker Desktop: al reinstalar, el historial vuelve a aparecer.
 
 ## `crear-zip.ps1` (para quien mantiene el proyecto)
 
@@ -68,7 +68,8 @@ Ejecutar en PowerShell **dentro de la carpeta del proyecto**:
 |---|---|
 | Ver estado | `docker compose ps` |
 | Logs de Whisper / n8n | `docker compose logs whisper --tail 50` / `docker compose logs n8n --tail 50` |
-| Reconstruir Whisper tras tocar `main.py` o el `Dockerfile` | `$env:COMPOSE_BAKE="false"; docker compose up -d --build whisper` |
+| Reconstruir Whisper tras tocar `main.py`, `static/` o el `Dockerfile` | `docker build -t transcriptor-whisper .\whisper; docker compose up -d` |
+| Probar cambios de la interfaz sin reconstruir | `docker cp .\whisper\app\. transcriptor-whisper-1:/app/; docker restart transcriptor-whisper-1` |
 | Reiniciar n8n | `docker compose restart n8n` |
 | Apagar y quitar contenedores (conserva datos) | `docker compose down` |
 | Borrar todo, incluidos flujos y cuenta | `docker compose down -v` ⚠️ |
@@ -79,7 +80,9 @@ Ejecutar en PowerShell **dentro de la carpeta del proyecto**:
 |---|---|
 | `docker` no se reconoce | PATH no actualizado tras instalar Docker. Cerrar la ventana y volver a abrir (o reiniciar) |
 | "Docker no ha arrancado a tiempo" | Abrir Docker Desktop, aceptar condiciones, esperar a **Engine running** y repetir. Si pide WSL, aceptar o ejecutar `wsl --update` |
-| `failed to execute bake: exit status 1` | Falta `$env:COMPOSE_BAKE="false"` antes de construir (los scripts ya lo ponen) |
+| `failed to execute bake: exit status 1` | Se construyó con `docker compose build/up --build`. Construir con `docker build -t transcriptor-whisper .\whisper` (los scripts ya lo hacen) |
+| `/` en el puerto 9000 da 404 o se ve la página antigua | La imagen es de una versión anterior: reconstruir (fila de arriba) o volver a ejecutar `1-INSTALAR.bat` |
+| Un audio se queda "En cola" mucho tiempo | Hay otro delante (se hacen de uno en uno). Si nada avanza: `docker compose logs whisper --tail 50` |
 | La construcción se corta | Conexión a Internet; volver a ejecutar `1-INSTALAR.bat` |
 | `/form/transcribir` da 404 | El formulario no está publicado o n8n no se reinició. Repetir el paso 5 (o `1-INSTALAR.bat`) |
 | "port 5679 in use" al ejecutar comandos `n8n` | Añadir `-e N8N_RUNNERS_BROKER_PORT=5690` al `docker compose exec` |

@@ -23,12 +23,13 @@ if (-not (Esperar-Url $UrlFormulario 300 'Esperando al formulario')) {
     Escribir-Error 'El formulario no responde. Espera un par de minutos y vuelve a intentarlo.'
     Terminar 1
 }
-if (-not (Esperar-Url 'http://localhost:9000/docs' 300 'Esperando a Whisper')) {
+if (-not (Esperar-Url $UrlEstadoWhisper 300 'Esperando a Whisper')) {
     Escribir-Error 'Whisper no responde. Espera un par de minutos y vuelve a intentarlo.'
     Terminar 1
 }
 
 Escribir-Titulo 'TRANSCRIPTOR LISTO'
-Write-Host "   $UrlFormulario" -ForegroundColor Green
-Start-Process $UrlFormulario
+Write-Host "   Transcriptor:         $UrlInterfaz" -ForegroundColor Green
+Write-Host "   Formulario sencillo:  $UrlFormulario"
+Start-Process $UrlInterfaz
 Terminar 0
