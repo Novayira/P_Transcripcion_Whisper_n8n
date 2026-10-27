@@ -22,6 +22,19 @@ n8n (formulario / carpeta) ─── POST /transcribe ┘
 
 ---
 
+## ZIP o código: ¿qué descargo?
+
+| Quiero… | Descarga | Dónde |
+|---|---|---|
+| **Usar el transcriptor** (no hace falta saber programar) | **`Transcriptor-Whisper.zip`** — el paquete listo para instalar | Sección **[Releases](../../releases/latest)** de este repositorio (columna derecha) → *Assets* → `Transcriptor-Whisper.zip` |
+| **Ver o modificar el código** | La carpeta del proyecto (lo que ves en esta página) | Botón verde **Code** → *Clone* |
+
+> ⚠️ En *Releases* **no** uses los enlaces automáticos «Source code (zip)» / «Source code (tar.gz)»: meten todo en una carpeta extra y no coinciden con las instrucciones de `LEEME PRIMERO.txt`. Descarga siempre `Transcriptor-Whisper.zip`.
+
+Con el ZIP: descomprímelo en `C:\Transcriptor`, haz doble clic en `1-INSTALAR.bat` y sigue [`LEEME PRIMERO.txt`](LEEME%20PRIMERO.txt).
+
+---
+
 ## ¿Qué documento leo?
 
 | Si eres… | Lee |
