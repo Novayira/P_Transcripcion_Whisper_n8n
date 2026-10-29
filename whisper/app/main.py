@@ -1,5 +1,6 @@
 # In whisper/app/main.py
 # Whisper transcription service: web interface, history, queue and the /transcribe API used by n8n.
+import base64
 import io
 import json
 import os
@@ -11,6 +12,8 @@ import sys
 import threading
 import time
 import types
+import urllib.error
+import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
@@ -19,7 +22,7 @@ from urllib.parse import quote
 import whisper
 from docx import Document
 from docx.shared import Pt, RGBColor
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -32,6 +35,13 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".aac", ".wma", ".mkv", ".mov"}
 ID_PATTERN = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
 ACTIVE_STATES = ("en_cola", "procesando")
+# Local language model (Ollama container) that writes the meeting minutes
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434")
+ACTA_MODEL = os.environ.get("ACTA_MODEL", "qwen3:4b-instruct")
+N8N_URL = os.environ.get("N8N_URL", "http://n8n:5678")
+NOTION_CONFIG = os.path.join(HISTORY_DIR, "notion.json")
+MAIL_CONFIG = os.path.join(HISTORY_DIR, "correo.json")
+EMAIL_PATTERN = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 
 # This service runs as root but n8n (user "node") must be able to overwrite the same .txt files
 os.umask(0)
@@ -62,6 +72,9 @@ sys.modules["whisper.transcribe"].tqdm = types.SimpleNamespace(tqdm=_ProgressBar
 jobs: "queue.Queue[str]" = queue.Queue()
 job_options = {}   # id -> {"word": bool, "done": threading.Event, "words": list}; only for /transcribe callers
 store_lock = threading.Lock()
+# Minutes requested from the web interface: their own queue, one at a time (Ollama uses all CPU cores)
+acta_jobs: "queue.Queue[str]" = queue.Queue()
+acta_progress = {"id": None, "started": None, "estimado": None}
 
 
 # --- Storage ----------------------------------------------------------------
@@ -117,6 +130,12 @@ def summary(entry):
     elif entry["estado"] == "en_cola":
         pending = list(jobs.queue)
         data["posicion_cola"] = pending.index(entry["id"]) + 1 if entry["id"] in pending else None
+    if entry.get("acta_estado") == "generando" and acta_progress["id"] == entry["id"]:
+        data["acta_segundos"] = round(time.time() - acta_progress["started"], 1)
+        data["acta_estimado"] = acta_progress["estimado"]
+    elif entry.get("acta_estado") == "en_cola":
+        pending = list(acta_jobs.queue)
+        data["acta_posicion"] = pending.index(entry["id"]) + 1 if entry["id"] in pending else None
     return data
 
 
@@ -260,7 +279,12 @@ async def lifespan(app):
             entry["estado"] = "en_cola"
             save_entry(entry)
             jobs.put(entry["id"])
+        if entry.get("acta_estado") in ("en_cola", "generando"):
+            entry["acta_estado"] = "en_cola"
+            save_entry(entry)
+            acta_jobs.put(entry["id"])
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=acta_worker, daemon=True).start()
     yield
 
 
@@ -430,17 +454,471 @@ def export(entry_id: str, formato: Literal["txt", "srt", "docx"] = Query("txt"))
     else:
         body = build_docx(entry)
         media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    filename = f"{entry['nombre']}.{formato}"
+    return download(body, media, f"{entry['nombre']}.{formato}")
+
+
+def download(body, media, filename):
     ascii_name = filename.encode("ascii", "replace").decode().replace("?", "_").replace('"', "_")
     disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
     return Response(body, media_type=media, headers={"Content-Disposition": disposition})
+
+
+# --- Meeting minutes (written by the n8n "acta" workflow with Ollama) -------
+# Stored as acta.json next to the transcription; deleting the transcription deletes it too.
+
+class Bloque(BaseModel):
+    tema: str
+    resumen: str = ""
+
+
+class Tarea(BaseModel):
+    tarea: str
+    responsable: str = "Sin asignar"
+    fecha_limite: str = "Sin fecha"
+
+
+class Acta(BaseModel):
+    titulo: str
+    resumen_ejecutivo: str = ""
+    participantes: List[str] = []
+    bloques: List[Bloque] = []
+    puntos_clave: List[str] = []
+    decisiones: List[str] = []
+    tareas: List[Tarea] = []
+    segundos_ia: Optional[float] = None
+
+
+def load_acta(entry_id):
+    try:
+        with open(os.path.join(entry_dir(entry_id), "acta.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise HTTPException(404, "Esta transcripción no tiene acta")
+
+
+def write_json(path, data):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def store_acta(entry_id, data):
+    acta = Acta.model_validate(data).model_dump()
+    acta["creado"] = now_iso()
+    with store_lock:
+        entry = load_entry(entry_id)
+        write_json(os.path.join(entry_dir(entry_id), "acta.json"), acta)
+        entry.update(acta=True, acta_estado=None, acta_error=None)
+        save_entry(entry)
+
+
+def set_acta_state(entry_id, state, error=None):
+    with store_lock:
+        entry = load_entry(entry_id)
+        entry.update(acta_estado=state, acta_error=error)
+        save_entry(entry)
+
+
+@app.post("/api/transcripciones/{entry_id}/acta")
+def save_acta(entry_id: str, body: dict = Body(...)):
+    """Called by n8n. Returns the same body so the flow can keep using its fields (markdown...)."""
+    store_acta(entry_id, body)
+    return body
+
+
+# Same instructions as the "Preparar petición a la IA" node of workflow/acta-reunion.json:
+# if you change one, change the other so both ways give the same minutes.
+ACTA_SYSTEM = """Eres un secretario de actas profesional. Recibirás la transcripción automática de una reunión.
+La transcripción puede tener errores de reconocimiento de voz y no indica quién habla.
+Redacta el acta EN ESPAÑOL a partir de la transcripción, sin inventar nada que no aparezca en ella.
+
+- titulo: título breve y descriptivo de la reunión.
+- resumen_ejecutivo: de 3 a 5 frases con lo esencial (qué se trató y qué se decidió).
+- participantes: nombres de las personas que hablan o se mencionan como asistentes. Lista vacía si no se sabe.
+- bloques: los temas tratados, en orden cronológico; cada uno con un resumen de 1 a 3 frases.
+- puntos_clave: ideas, datos o cifras importantes.
+- decisiones: acuerdos tomados. Lista vacía si no hay.
+- tareas: acciones pendientes o compromisos. "responsable" es la persona que se compromete o a quien se encarga,
+  solo si se dice; si no, "Sin asignar". "fecha_limite" es el plazo dicho (tal cual, p. ej. "el viernes"); si no, "Sin fecha".
+
+Sé conciso y no repitas frases ni información entre apartados. Responde solo con el JSON."""
+
+
+def _txt(max_len):
+    return {"type": "string", "maxLength": max_len}
+
+
+def _list(max_items, items=None):
+    return {"type": "array", "items": items or _txt(250), "maxItems": max_items}
+
+
+def _obj(props):
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+# maxLength / maxItems are enforced by Ollama while generating: small models sometimes repeat
+# the same sentence forever, and these limits guarantee that the answer ends
+ACTA_SCHEMA = _obj({
+    "titulo": _txt(120),
+    "resumen_ejecutivo": _txt(900),
+    "participantes": _list(20, _txt(60)),
+    "bloques": _list(12, _obj({"tema": _txt(100), "resumen": _txt(500)})),
+    "puntos_clave": _list(12),
+    "decisiones": _list(10),
+    "tareas": _list(15, _obj({"tarea": _txt(250), "responsable": _txt(60), "fecha_limite": _txt(60)})),
+})
+ACTA_MAX_CTX = 32768
+
+
+def acta_tokens(text):
+    """Rough size of the request (≈ 3 characters per token + instructions + answer)."""
+    return len(text) // 3 + 4000
+
+
+def generate_acta(entry_id):
+    entry = load_entry(entry_id)
+    request = entry.get("acta_peticion") or {}
+    text = plain_text(entry)
+    tokens = acta_tokens(text)
+    user = ""
+    if request.get("titulo"):
+        user += f"Título indicado por el usuario: {request['titulo']}\n"
+    if request.get("participantes"):
+        user += f"Participantes indicados por el usuario: {request['participantes']}\n"
+    user += f"\n<transcripcion>\n{text}\n</transcripcion>"
+    body = {
+        "model": ACTA_MODEL,
+        "stream": False,
+        "format": ACTA_SCHEMA,
+        # Qwen's recommended sampling + anti-repetition; num_predict is a last safety stop
+        "options": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "repeat_penalty": 1.1, "num_predict": 3000,
+                    "num_ctx": max(4096, -(-tokens // 2048) * 2048)},
+        "messages": [{"role": "system", "content": ACTA_SYSTEM}, {"role": "user", "content": user}],
+    }
+    req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(body).encode("utf-8"),
+                                 {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=3600) as res:
+        answer = json.load(res)
+    data = json.loads(answer["message"]["content"])
+    data["segundos_ia"] = round(answer.get("total_duration", 0) / 1e9)
+    store_acta(entry_id, data)
+
+
+def acta_worker():
+    while True:
+        entry_id = acta_jobs.get()
+        try:
+            entry = load_entry(entry_id)
+        except HTTPException:
+            continue  # deleted while waiting
+        # Measured on a mid-range laptop CPU: reads ~15 tokens/s (transcription + ~650 of instructions),
+        # writes a ~750-token answer at ~4 tokens/s
+        acta_progress.update(id=entry_id, started=time.time(),
+                             estimado=round((len(plain_text(entry)) / 3 + 650) / 15 + 190))
+        try:
+            set_acta_state(entry_id, "generando")
+            generate_acta(entry_id)
+        except HTTPException:
+            pass  # deleted while generating
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", exc)
+            message = ("No se pudo conectar con la IA (Ollama). Comprueba que el transcriptor está arrancado con 2-INICIAR.bat."
+                       if not isinstance(exc, urllib.error.HTTPError) else f"La IA ha dado un error: {exc.read()[:300].decode('utf-8', 'replace')}")
+            print(f"acta {entry_id}: {reason}", flush=True)
+            set_acta_state_safe(entry_id, message)
+        except Exception as exc:  # keep the worker alive whatever happens
+            set_acta_state_safe(entry_id, f"No se pudo crear el acta: {str(exc)[:300]}")
+        finally:
+            acta_progress.update(id=None, started=None, estimado=None)
+
+
+def set_acta_state_safe(entry_id, error):
+    try:
+        set_acta_state(entry_id, "error", error)
+    except HTTPException:
+        pass
+
+
+class ActaRequest(BaseModel):
+    titulo: str = ""
+    participantes: str = ""
+
+
+@app.post("/api/transcripciones/{entry_id}/acta/generar")
+def request_acta(entry_id: str, request: ActaRequest):
+    """Queues the minutes of an existing transcription (button "Crear acta" of the web interface)."""
+    with store_lock:
+        entry = load_entry(entry_id)
+        if entry["estado"] != "lista":
+            raise HTTPException(409, "La transcripción aún no está lista")
+        if entry.get("acta_estado") in ("en_cola", "generando"):
+            raise HTTPException(409, "El acta ya se está creando")
+        if not plain_text(entry).strip():
+            raise HTTPException(400, "No se detectó voz en este audio: no hay nada que resumir")
+        if acta_tokens(plain_text(entry)) > ACTA_MAX_CTX:
+            raise HTTPException(400, "La transcripción es demasiado larga para resumirla de una vez (más de ~1 h 15 min de conversación)")
+        entry.update(acta_estado="en_cola", acta_error=None,
+                     acta_peticion={"titulo": request.titulo.strip()[:200], "participantes": request.participantes.strip()[:500]})
+        save_entry(entry)
+    acta_jobs.put(entry_id)
+    return summary(load_entry(entry_id))
+
+
+@app.get("/api/transcripciones/{entry_id}/acta")
+def get_acta(entry_id: str):
+    load_entry(entry_id)
+    return load_acta(entry_id)
+
+
+def acta_date(acta):
+    return datetime.fromisoformat(acta["creado"].replace("Z", "+00:00")).strftime("%d/%m/%Y")
+
+
+def build_acta_md(entry, acta):
+    def items(values, empty):
+        return [f"- {v}" for v in values] or [f"- {empty}"]
+
+    lines = [f"# Acta: {acta['titulo']}", "",
+             f"**Fecha:** {acta_date(acta)}  ", f"**Audio:** {entry['archivo_original']}  ",
+             f"**Participantes:** {', '.join(acta['participantes']) or 'No identificados'}", "",
+             "## Resumen ejecutivo", "", acta["resumen_ejecutivo"], "", "## Temas tratados", ""]
+    for i, b in enumerate(acta["bloques"], 1):
+        lines += [f"### {i}. {b['tema']}", "", b["resumen"], ""]
+    lines += ["## Puntos clave", "", *items(acta["puntos_clave"], "Ninguno"), "",
+              "## Decisiones", "", *items(acta["decisiones"], "No se tomaron decisiones explícitas"), "",
+              "## Tareas pendientes", ""]
+    if acta["tareas"]:
+        cell = lambda s: s.replace("|", "/").replace("\n", " ")
+        lines += ["| Tarea | Responsable | Fecha límite |", "|---|---|---|"]
+        lines += [f"| {cell(t['tarea'])} | {cell(t['responsable'])} | {cell(t['fecha_limite'])} |" for t in acta["tareas"]]
+    else:
+        lines.append("- No hay tareas pendientes")
+    lines += ["", "---", "", "## Transcripción completa", "", plain_text(entry), "", "",
+              "*Acta generada automáticamente con Whisper + Ollama. Revísala antes de distribuirla.*", ""]
+    return "\n".join(lines)
+
+
+def build_acta_docx(entry, acta):
+    doc = Document()
+    doc.styles["Normal"].font.name = "Calibri"
+    doc.styles["Normal"].font.size = Pt(11)
+    doc.add_heading(f"Acta: {acta['titulo']}", level=1)
+    for label, value in (("Fecha", acta_date(acta)), ("Audio", entry["archivo_original"]),
+                         ("Participantes", ", ".join(acta["participantes"]) or "No identificados")):
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(0)
+        p.add_run(f"{label}: ").bold = True
+        p.add_run(value)
+
+    doc.add_heading("Resumen ejecutivo", level=2)
+    doc.add_paragraph(acta["resumen_ejecutivo"])
+    doc.add_heading("Temas tratados", level=2)
+    for i, b in enumerate(acta["bloques"], 1):
+        doc.add_heading(f"{i}. {b['tema']}", level=3)
+        doc.add_paragraph(b["resumen"])
+    for title, values, empty in (("Puntos clave", acta["puntos_clave"], "Ninguno"),
+                                 ("Decisiones", acta["decisiones"], "No se tomaron decisiones explícitas")):
+        doc.add_heading(title, level=2)
+        for v in values or [empty]:
+            doc.add_paragraph(v, style="List Bullet")
+
+    doc.add_heading("Tareas pendientes", level=2)
+    if acta["tareas"]:
+        table = doc.add_table(rows=1, cols=3)
+        table.style = "Table Grid"
+        for cell, text in zip(table.rows[0].cells, ("Tarea", "Responsable", "Fecha límite")):
+            cell.paragraphs[0].add_run(text).bold = True
+        for t in acta["tareas"]:
+            for cell, text in zip(table.add_row().cells, (t["tarea"], t["responsable"], t["fecha_limite"])):
+                cell.text = text
+    else:
+        doc.add_paragraph("No hay tareas pendientes")
+
+    doc.add_page_break()
+    doc.add_heading("Transcripción completa", level=2)
+    for seg in entry["segmentos"]:
+        if seg["texto"]:
+            p = doc.add_paragraph()
+            mark = p.add_run(f"[{short_time(seg['inicio'])}]  ")
+            mark.font.size, mark.font.color.rgb = Pt(9), RGBColor(0x6B, 0x72, 0x80)
+            p.add_run(seg["texto"])
+    note = doc.add_paragraph().add_run("Acta generada automáticamente con Whisper + Ollama. Revísala antes de distribuirla.")
+    note.italic, note.font.size, note.font.color.rgb = True, Pt(9), RGBColor(0x6B, 0x72, 0x80)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+@app.get("/api/transcripciones/{entry_id}/acta/exportar")
+def export_acta(entry_id: str, formato: Literal["md", "docx"] = Query("docx")):
+    entry = load_entry(entry_id)
+    acta = load_acta(entry_id)
+    if formato == "md":
+        body, media = build_acta_md(entry, acta).encode("utf-8"), "text/markdown; charset=utf-8"
+    else:
+        body = build_acta_docx(entry, acta)
+        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return download(body, media, f"Acta - {entry['nombre']}.{formato}")
+
+
+# --- Sending the minutes to Notion and by email (n8n workflows) --------------
+# The Notion secret and the email password live only in the n8n credentials. Here we keep the
+# Notion page chosen by the user (+ the "Actas" database n8n creates in it) and the last email addresses.
+
+notion_lock = threading.Lock()
+
+
+class NotionRequest(BaseModel):
+    pagina: str = ""
+
+
+def read_config(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def notion_config():
+    return read_config(NOTION_CONFIG)
+
+
+def notion_page_id(link):
+    """Page id from a Notion link (…/Actas-Reuniones-1a2b3c4d…?source=copy_link) or from the bare id."""
+    path = link.strip().split("?")[0].split("#")[0].lower().replace("-", "")
+    m = re.search(r"([0-9a-f]{32})$", path)
+    if not m:
+        return None
+    h = m.group(1)
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+
+
+N8N_FLOWS = {  # webhook → (name of the workflow, credential it needs)
+    "acta-notion": ("Enviar acta a Notion", "«Notion API»"),
+    "acta-correo": ("Enviar acta por correo", "de correo «SMTP»"),
+}
+
+
+def call_n8n(webhook, payload):
+    flow, credential = N8N_FLOWS[webhook]
+    req = urllib.request.Request(f"{N8N_URL}/webhook/{webhook}", data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise HTTPException(502, f"El flujo «{flow}» no está activo en n8n. Ejecuta 1-INSTALAR.bat otra vez.")
+        raise HTTPException(502, f"El flujo «{flow}» de n8n ha fallado. Lo normal es que n8n aún no tenga la credencial "
+                                 f"{credential}: créala en http://localhost:5678 y vuelve a ejecutar 1-INSTALAR.bat "
+                                 "(ver «LEEME PRIMERO.txt»).")
+    except (urllib.error.URLError, TimeoutError):
+        raise HTTPException(502, "No se pudo conectar con n8n. Comprueba que el transcriptor está iniciado (2-INICIAR.bat).")
+
+
+@app.get("/api/notion")
+def notion_status():
+    return {"configurado": bool(notion_config().get("pagina_id"))}
+
+
+@app.post("/api/transcripciones/{entry_id}/acta/notion")
+def send_to_notion(entry_id: str, request: NotionRequest):
+    """Button "Enviar a Notion": n8n creates a page with the minutes and we keep its link in acta.json."""
+    entry = load_entry(entry_id)
+    acta = load_acta(entry_id)
+    with notion_lock:  # one at a time, so the "Actas" database is never created twice
+        config = notion_config()
+        if request.pagina.strip():
+            page = notion_page_id(request.pagina)
+            if not page:
+                raise HTTPException(400, "Ese enlace no es de una página de Notion. En Notion: Compartir → Copiar enlace.")
+            if page != config.get("pagina_id"):
+                config = {"pagina_id": page}
+        if not config.get("pagina_id"):
+            raise HTTPException(400, "Falta el enlace de la página de Notion donde guardar las actas")
+
+        payload = {"pagina_id": config["pagina_id"], "database_id": config.get("database_id", ""),
+                   "fecha": entry["creado"], "audio": entry["archivo_original"],
+                   "transcripcion": plain_text(entry), "acta": Acta.model_validate(acta).model_dump()}
+        result = call_n8n("acta-notion", payload)
+        if not result.get("ok") and result.get("codigo") == "object_not_found" and payload["database_id"]:
+            payload["database_id"] = ""  # the "Actas" database was deleted in Notion: create it again
+            result = call_n8n("acta-notion", payload)
+        if not result.get("ok"):
+            raise HTTPException(502, result.get("error") or "Notion no ha creado la página")
+        config["database_id"] = result["database_id"]
+        write_json(NOTION_CONFIG, config)
+
+    with store_lock:
+        acta = load_acta(entry_id)
+        acta.update(notion_url=result["url"], notion_enviado=now_iso())
+        write_json(os.path.join(entry_dir(entry_id), "acta.json"), acta)
+    return {"url": result["url"]}
+
+
+class MailRequest(BaseModel):
+    de: str
+    para: str
+    fecha: str = ""
+
+
+def email_list(text, field):
+    emails = [e for e in re.split(r"[\s,;]+", text.strip()) if e]
+    bad = [e for e in emails if not EMAIL_PATTERN.match(e)]
+    if bad:
+        raise HTTPException(400, f"Revisa {field}: «{bad[0]}» no es una dirección de correo")
+    if not emails:
+        raise HTTPException(400, f"Falta {field}")
+    return emails
+
+
+@app.get("/api/correo")
+def mail_defaults():
+    """Addresses used last time, to fill in the form."""
+    config = read_config(MAIL_CONFIG)
+    return {"de": config.get("de", ""), "para": config.get("para", "")}
+
+
+@app.post("/api/transcripciones/{entry_id}/acta/correo")
+def send_by_email(entry_id: str, request: MailRequest):
+    """Button "Enviar por correo": n8n emails the minutes (summary in the body, Word attached)."""
+    entry = load_entry(entry_id)
+    acta = load_acta(entry_id)
+    sender = email_list(request.de, "tu correo")
+    if len(sender) > 1:
+        raise HTTPException(400, "Escribe solo un correo como remitente")
+    to = email_list(request.para, "a quién se envía")
+    if len(to) > 30:
+        raise HTTPException(400, "Como máximo 30 destinatarios")
+
+    payload = {"de": sender[0], "para": ", ".join(to), "fecha": request.fecha[:60],
+               "notion_url": acta.get("notion_url", ""), "acta": Acta.model_validate(acta).model_dump(),
+               "archivo": f"Acta - {entry['nombre']}.docx",
+               "word": base64.b64encode(build_acta_docx(entry, acta)).decode("ascii")}
+    result = call_n8n("acta-correo", payload)
+    if not result.get("ok"):
+        raise HTTPException(502, result.get("error") or "No se pudo enviar el correo")
+
+    write_json(MAIL_CONFIG, {"de": sender[0], "para": ", ".join(to)})
+    with store_lock:
+        acta = load_acta(entry_id)
+        acta.update(correo_enviado=now_iso(), correo_para=to)
+        write_json(os.path.join(entry_dir(entry_id), "acta.json"), acta)
+    return {"para": to}
 
 
 # --- Web interface ----------------------------------------------------------
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"), headers={"Cache-Control": "no-cache"})
+    # ?v=<modification time> so browsers never keep an old app.js / styles.css after an update
+    with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    for name in ("app.js", "styles.css"):
+        version = int(os.path.getmtime(os.path.join(STATIC_DIR, name)))
+        html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

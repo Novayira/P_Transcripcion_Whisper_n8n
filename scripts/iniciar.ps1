@@ -31,5 +31,6 @@ if (-not (Esperar-Url $UrlEstadoWhisper 300 'Esperando a Whisper')) {
 Escribir-Titulo 'TRANSCRIPTOR LISTO'
 Write-Host "   Transcriptor:         $UrlInterfaz" -ForegroundColor Green
 Write-Host "   Formulario sencillo:  $UrlFormulario"
+Write-Host "   Acta de reunión (IA): $UrlActa"
 Start-Process $UrlInterfaz
 Terminar 0

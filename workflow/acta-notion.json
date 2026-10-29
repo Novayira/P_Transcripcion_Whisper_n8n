@@ -1,0 +1,338 @@
+{
+  "id": "Notion3Kx8Vb5QmZ",
+  "name": "Enviar acta a Notion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "acta-notion",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e01",
+      "name": "Recibir acta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4eff"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns the minutes sent by the transcriber (button \"Enviar a Notion\") into a Notion page\nconst d = $json.body;\nconst acta = d.acta;\nconst corta = (s, max = 2000) => String(s ?? '').slice(0, max);   // Notion: 2000 characters per text\nconst texto = (s, color) => [{ type: 'text', text: { content: corta(s) }, ...(color ? { annotations: { color } } : {}) }];\nconst bloque = (type, s, extra = {}) => ({ object: 'block', type, [type]: { rich_text: texto(s), ...extra } });\nconst vinetas = (valores, vacio) => (valores.length ? valores : [vacio]).map((v) => bloque('bulleted_list_item', v));\n\nconst hijos = [\n  bloque('callout', 'Acta generada automáticamente con Whisper + Ollama a partir de la transcripción de la reunión.',\n         { icon: { type: 'emoji', emoji: '🤖' }, color: 'gray_background' }),\n  bloque('heading_2', 'Resumen ejecutivo'),\n  bloque('paragraph', acta.resumen_ejecutivo),\n  bloque('heading_2', 'Temas tratados'),\n];\nacta.bloques.forEach((b, i) => hijos.push(bloque('heading_3', `${i + 1}. ${b.tema}`), bloque('paragraph', b.resumen)));\nhijos.push(bloque('heading_2', 'Puntos clave'), ...vinetas(acta.puntos_clave, 'Ninguno'));\nhijos.push(bloque('heading_2', 'Decisiones'), ...vinetas(acta.decisiones, 'No se tomaron decisiones explícitas'));\nhijos.push(bloque('heading_2', 'Tareas pendientes'));\nif (acta.tareas.length) {\n  // Checkboxes, so the team can tick them off in Notion\n  for (const t of acta.tareas) {\n    hijos.push({ object: 'block', type: 'to_do', to_do: { checked: false, rich_text: [\n      ...texto(t.tarea), ...texto(`  ·  ${t.responsable}  ·  ${t.fecha_limite}`, 'gray') ] } });\n  }\n} else {\n  hijos.push(bloque('bulleted_list_item', 'No hay tareas pendientes'));\n}\n\n// Full transcription inside a collapsible heading, in pieces of up to 2000 characters (max. 100 pieces)\nconst trozos = [];\nlet resto = (d.transcripcion || '').trim();\nwhile (resto && trozos.length < 100) {\n  let corte = resto.length <= 2000 ? resto.length : resto.lastIndexOf(' ', 2000);\n  if (corte <= 0) corte = 2000;\n  trozos.push(resto.slice(0, corte));\n  resto = resto.slice(corte).trim();\n}\nif (resto) trozos[99] = 'Transcripción recortada: la completa está en el transcriptor (http://localhost:9000).';\nhijos.push(bloque('heading_2', 'Transcripción completa', {\n  is_toggleable: true,\n  children: (trozos.length ? trozos : ['(sin texto)']).map((t) => bloque('paragraph', t)),\n}));\n\nconst pagina = {\n  icon: { type: 'emoji', emoji: '📝' },\n  properties: {\n    Nombre: { title: texto(acta.titulo) },\n    Fecha: { date: { start: d.fecha } },\n    Participantes: { rich_text: texto(acta.participantes.join(', ') || 'No identificados') },\n    Tareas: { number: acta.tareas.length },\n    Audio: { rich_text: texto(d.audio) },\n  },\n  children: hijos,\n};\nreturn [{ json: { pagina_id: d.pagina_id, database_id: d.database_id || '', pagina } }];\n"
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e02",
+      "name": "Preparar página de Notion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c0ffee00-0000-4000-8000-000000000006",
+              "leftValue": "={{ !!$json.database_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e03",
+      "name": "¿Ya existe la base de datos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/databases",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  parent: { type: 'page_id', page_id: $json.pagina_id },\n  is_inline: true,\n  icon: { type: 'emoji', emoji: '📋' },\n  title: [{ type: 'text', text: { content: 'Actas' } }],\n  properties: { Nombre: { title: {} }, Fecha: { date: {} }, Participantes: { rich_text: {} }, Tareas: { number: {} }, Audio: { rich_text: {} } },\n}) }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e04",
+      "name": "Crear base de datos Actas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "CREDENCIAL_NOTION",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const explicar = (r) => {\n  const codigo = r.body?.code || '';\n  const mensajes = {\n    unauthorized: 'n8n no puede entrar en Notion: revisa el secreto de la credencial de Notion en n8n (http://localhost:5678).',\n    object_not_found: 'La integración no tiene acceso a la página de Notion. En Notion, abre la página y en «···» → Conexiones añade tu integración.',\n    restricted_resource: 'La integración de Notion no tiene permiso para insertar contenido. Actívalo en notion.so/profile/integrations (Capacidades).',\n    rate_limited: 'Notion está recibiendo demasiadas peticiones. Prueba otra vez en un minuto.',\n  };\n  return { ok: false, codigo, error: mensajes[codigo] || `Notion respondió con un error (${r.statusCode}): ${r.body?.message || r.statusMessage || 'sin detalles'}` };\n};\n// The database \"Actas\" did not exist yet: keep its id for the page\nconst r = $json;\nif (r.statusCode >= 300) return [{ json: explicar(r) }];\nreturn [{ json: { ...$('Preparar página de Notion').first().json, database_id: r.body.id, ok: true } }];\n"
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e05",
+      "name": "Revisar base de datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c0ffee00-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e06",
+      "name": "¿Se creó?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ parent: { database_id: $json.database_id }, ...$json.pagina }) }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e07",
+      "name": "Crear página en Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "CREDENCIAL_NOTION",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const explicar = (r) => {\n  const codigo = r.body?.code || '';\n  const mensajes = {\n    unauthorized: 'n8n no puede entrar en Notion: revisa el secreto de la credencial de Notion en n8n (http://localhost:5678).',\n    object_not_found: 'La integración no tiene acceso a la página de Notion. En Notion, abre la página y en «···» → Conexiones añade tu integración.',\n    restricted_resource: 'La integración de Notion no tiene permiso para insertar contenido. Actívalo en notion.so/profile/integrations (Capacidades).',\n    rate_limited: 'Notion está recibiendo demasiadas peticiones. Prueba otra vez en un minuto.',\n  };\n  return { ok: false, codigo, error: mensajes[codigo] || `Notion respondió con un error (${r.statusCode}): ${r.body?.message || r.statusMessage || 'sin detalles'}` };\n};\nconst r = $json;\nif (r.statusCode >= 300) return [{ json: explicar(r) }];\nreturn [{ json: { ok: true, url: r.body.url, database_id: r.body.parent.database_id } }];\n"
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e08",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e09",
+      "name": "Responder al transcriptor",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Recibir acta": {
+      "main": [
+        [
+          {
+            "node": "Preparar página de Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar página de Notion": {
+      "main": [
+        [
+          {
+            "node": "¿Ya existe la base de datos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya existe la base de datos?": {
+      "main": [
+        [
+          {
+            "node": "Crear página en Notion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Crear base de datos Actas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear base de datos Actas": {
+      "main": [
+        [
+          {
+            "node": "Revisar base de datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar base de datos": {
+      "main": [
+        [
+          {
+            "node": "¿Se creó?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se creó?": {
+      "main": [
+        [
+          {
+            "node": "Crear página en Notion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder al transcriptor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear página en Notion": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado": {
+      "main": [
+        [
+          {
+            "node": "Responder al transcriptor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

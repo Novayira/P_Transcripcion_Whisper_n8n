@@ -12,7 +12,8 @@ y es gratis.
 ---------------------------------------------------------------------
 
  - Windows 10 u 11.
- - Al menos 8 GB de memoria RAM y 10 GB libres en el disco.
+ - 16 GB de memoria RAM (con 8 GB funciona la transcripción, pero no
+   las actas con IA) y unos 25 GB libres en el disco.
  - Conexión a Internet SOLO para la instalación.
  - Permiso para instalar programas (te pedirá una ventana de
    administrador).
@@ -45,8 +46,9 @@ y es gratis.
           Si te pide instalar o actualizar WSL, acepta.
        d) Vuelve a hacer doble clic en 1-INSTALAR.bat
 
- 4. Espera. La primera vez tarda entre 10 y 30 minutos porque
-    descarga los programas (unos 3 GB). No cierres la ventana negra.
+ 4. Espera. La primera vez tarda entre 20 y 60 minutos porque
+    descarga los programas y la IA (unos 9 GB). No cierres la
+    ventana negra.
 
  5. Al terminar se abrirá el navegador con el transcriptor. ¡Listo!
 
@@ -110,6 +112,84 @@ y es gratis.
 
 
 ---------------------------------------------------------------------
+ ACTAS DE REUNIÓN (con IA)
+---------------------------------------------------------------------
+
+ Además de transcribir, una IA instalada en tu portátil puede
+ redactar el acta de una reunión.
+
+ DESDE EL TRANSCRIPTOR (lo más fácil)
+   1. Transcribe el audio como siempre.
+   2. Ábrelo (o búscalo en el HISTORIAL) y pulsa "Crear acta".
+   3. Si puedes, escribe los participantes y pulsa "Crear acta".
+   4. Espera unos minutos (puedes cerrar la página). Cuando esté,
+      el botón cambia a "Ver acta".
+
+ CON EL FORMULARIO DE ACTAS (transcribe y hace el acta de una vez)
+
+   1. Doble clic en  "Acta de reunión (IA)"
+      (o escribe  localhost:5678/form/acta  en el navegador).
+   2. Elige el audio. Si puedes, escribe el título y los nombres de
+      los participantes: así la IA acierta mejor quién hace cada tarea.
+   3. Pulsa "Crear acta" y NO cierres la página. Tarda bastante: lo
+      que dure la transcripción más unos minutos de IA (una reunión
+      de 2 minutos, unos 4 minutos en total).
+   4. Verás el acta en pantalla y se descargará un archivo .md.
+
+ VOLVER A VER UN ACTA: en el transcriptor, pestaña HISTORIAL, pulsa
+ "Ver acta" en la fila de esa reunión. Desde ahí la descargas en Word
+ (o .md) o la copias. Las del formulario de actas se guardan además
+ en  C:\Transcriptor\shared-data\actas
+
+
+ El acta incluye: resumen ejecutivo, temas tratados, puntos clave,
+ decisiones, tareas (con responsable y fecha) y la transcripción
+ completa. Es un BORRADOR: revísalo antes de enviarlo a nadie.
+
+ ENVIAR EL ACTA A NOTION (opcional)
+   Cuando hayas revisado el acta, pulsa "Enviar a Notion" (arriba,
+   junto a "Descargar Word"). Se crea una página en la tabla "Actas"
+   de tu Notion y el botón cambia a "Abrir en Notion".
+   OJO: al enviarla, el acta sale del portátil (va a Notion).
+
+   Para que funcione hay que conectarlo UNA VEZ:
+   1. Entra en  https://www.notion.so/profile/integrations
+      -> "Nueva integración", tipo Interna, nombre "Transcriptor actas".
+      Copia el "secreto" (empieza por ntn_). No se lo pases a nadie.
+   2. En Notion crea una página, p. ej. "Actas de reuniones".
+      En sus "···" (arriba a la derecha) -> Conexiones -> añade
+      "Transcriptor actas".
+   3. Abre  localhost:5678  (la primera vez te pide crear una cuenta:
+      es solo de tu portátil). Pulsa "Create" -> "Credential" ->
+      busca "Notion API", pega el secreto y pulsa "Save".
+   4. Vuelve a ejecutar  1-INSTALAR.bat  (no borra nada): conecta la
+      credencial con el transcriptor.
+   5. En un acta pulsa "Enviar a Notion" y pega el enlace de la página
+      del paso 2 (en Notion: Compartir -> Copiar enlace). Solo se pide
+      la primera vez.
+
+ ENVIAR EL ACTA POR CORREO (opcional)
+   Pulsa "Enviar por correo", escribe a quién (separados por comas) y
+   tu correo, y pulsa "Enviar". Les llega el resumen y las tareas en el
+   correo, y el acta completa en Word adjunta (y el enlace de Notion si
+   ya la enviaste allí). La próxima vez recuerda las direcciones.
+
+   Para que funcione hay que conectarlo UNA VEZ (con Gmail):
+   1. Tu cuenta de Google necesita la "verificación en dos pasos".
+   2. Entra en  https://myaccount.google.com/apppasswords , escribe el
+      nombre "Transcriptor" y pulsa Crear. Copia las 16 letras que
+      salen (es una contraseña solo para esto; no se la pases a nadie).
+   3. Abre  localhost:5678  -> "Create" -> "Credential" -> busca "SMTP":
+        User:     tu Gmail completo
+        Password: las 16 letras, sin espacios
+        Host:     smtp.gmail.com
+        Port:     465
+        SSL/TLS:  activado
+      Pulsa "Save".
+   4. Vuelve a ejecutar  1-INSTALAR.bat  (no borra nada).
+
+
+---------------------------------------------------------------------
  CONSEJOS
 ---------------------------------------------------------------------
 
@@ -152,7 +232,7 @@ y es gratis.
 ---------------------------------------------------------------------
 
  Doble clic en  4-DESINSTALAR.bat  y escribe SI.
- Libera unos 7 GB. NO borra la carpeta shared-data, donde están tu
+ Libera unos 18 GB. NO borra la carpeta shared-data, donde están tu
  historial (shared-data\historial) y los .txt: si vuelves a instalar,
  lo recuperas todo. Para borrarlo del todo, elimina la carpeta
  C:\Transcriptor a mano después de desinstalar.
@@ -167,6 +247,7 @@ y es gratis.
  - Formulario sencillo:  http://localhost:5678/form/transcribir
                          (versión simple, de un audio cada vez; sus
                          transcripciones también salen en el Historial)
+ - Acta de reunión (IA): http://localhost:5678/form/acta
  - Panel de n8n:         http://localhost:5678  (la primera vez pide
                          crear una cuenta; es local, no se envía a
                          ningún sitio)

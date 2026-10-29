@@ -1,0 +1,321 @@
+{
+  "id": "Acta7Rq2Lm9XwP4e",
+  "name": "Acta de reunión (transcripción + resumen con IA)",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "acta",
+        "formTitle": "Acta de reunión",
+        "formDescription": "Sube el audio de una reunión: Whisper lo transcribe y una IA local redacta el acta con resumen ejecutivo, temas, puntos clave, decisiones y tareas con responsables. Todo se procesa en este ordenador.\n\nTarda bastante: la transcripción (~1/5 de lo que dura el audio) más unos minutos para el acta. No cierres la página mientras tanto.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Audio",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".mp3,.wav,.m4a,.ogg,.opus,.flac,.webm,.mp4",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Idioma del audio (si no eliges ninguno: Español)",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Español"
+                  },
+                  {
+                    "option": "Inglés"
+                  },
+                  {
+                    "option": "Detección automática"
+                  }
+                ]
+              },
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Título de la reunión (opcional)",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Participantes (opcional, separados por comas)",
+              "requiredField": false,
+              "placeholder": "Ana, Luis, Marta"
+            }
+          ]
+        },
+        "options": {
+          "path": "acta",
+          "buttonLabel": "Crear acta",
+          "appendAttribution": false,
+          "customCss": ":root{--font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;--color-background:#f6f7fb;--color-card-border:#dfe3ec;--color-card-shadow:rgba(20,24,40,.06);--color-header:#1c2030;--color-label:#1c2030;--color-header-subtext:#5b6275;--color-html-text:#5b6275;--color-html-link:#4f46e5;--color-link:#8a90a2;--color-input-border:#dfe3ec;--color-input-text:#1c2030;--color-focus-border:#4f46e5;--color-submit-btn-bg:#4f46e5;--color-required:#4f46e5;--border-radius-card:12px;--card-border-radius:12px;--border-radius-input:8px;--font-size-header:24px;--font-size-paragraph:15px;--font-size-label:15px;--container-width:520px}"
+        }
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a701",
+      "name": "Formulario",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a7aa"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://whisper:9000/transcribe",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "origen",
+              "value": "acta"
+            },
+            {
+              "name": "language",
+              "value": "={{ { 'Español': 'es', 'Inglés': 'en', 'Detección automática': 'auto' }[$json['Idioma del audio (si no eliges ninguno: Español)']] ?? 'es' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "={{ Object.keys($binary)[0] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a702",
+      "name": "Transcribir con Whisper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the request for Ollama: instructions + transcription + JSON schema of the minutes\nconst MODELO = 'qwen3:4b-instruct';\nconst form = $('Formulario').first().json;\nconst texto = ($json.transcription || '').trim();\nif (!texto) throw new Error('Whisper no ha detectado voz en el audio: no hay nada que resumir.');\n\nconst titulo = (form['Título de la reunión (opcional)'] || '').trim();\nconst participantes = (form['Participantes (opcional, separados por comas)'] || '').trim();\n\n// Context size adapted to the length of the text (≈ 3 characters per token + instructions + answer)\nconst tokens = Math.ceil(texto.length / 3) + 4000;\nconst MAX_CTX = 32768;\nif (tokens > MAX_CTX) {\n  throw new Error('La transcripción es demasiado larga para resumirla de una vez (más de ~1 h 15 min de conversación). '\n    + 'La transcripción sí se ha guardado en el historial de http://localhost:9000');\n}\nconst num_ctx = Math.max(4096, Math.ceil(tokens / 2048) * 2048);\n\nconst sistema = `Eres un secretario de actas profesional. Recibirás la transcripción automática de una reunión.\nLa transcripción puede tener errores de reconocimiento de voz y no indica quién habla.\nRedacta el acta EN ESPAÑOL a partir de la transcripción, sin inventar nada que no aparezca en ella.\n\n- titulo: título breve y descriptivo de la reunión.\n- resumen_ejecutivo: de 3 a 5 frases con lo esencial (qué se trató y qué se decidió).\n- participantes: nombres de las personas que hablan o se mencionan como asistentes. Lista vacía si no se sabe.\n- bloques: los temas tratados, en orden cronológico; cada uno con un resumen de 1 a 3 frases.\n- puntos_clave: ideas, datos o cifras importantes.\n- decisiones: acuerdos tomados. Lista vacía si no hay.\n- tareas: acciones pendientes o compromisos. \"responsable\" es la persona que se compromete o a quien se encarga,\n  solo si se dice; si no, \"Sin asignar\". \"fecha_limite\" es el plazo dicho (tal cual, p. ej. \"el viernes\"); si no, \"Sin fecha\".\n\nSé conciso y no repitas frases ni información entre apartados. Responde solo con el JSON.`;\n\nlet usuario = '';\nif (titulo) usuario += `Título indicado por el usuario: ${titulo}\\n`;\nif (participantes) usuario += `Participantes indicados por el usuario: ${participantes}\\n`;\nusuario += `\\n<transcripcion>\\n${texto}\\n</transcripcion>`;\n\n// JSON schema with hard limits (maxLength / maxItems): small models sometimes repeat the same\n// sentence forever, and Ollama enforces these limits while generating, so the answer always ends\nconst txt = (max) => ({ type: 'string', maxLength: max });\nconst lista = (max, items) => ({ type: 'array', items: txt(250), maxItems: max, ...items });\nconst objeto = (props) => ({ type: 'object', properties: props, required: Object.keys(props) });\nconst esquema = objeto({\n  titulo: txt(120),\n  resumen_ejecutivo: txt(900),\n  participantes: lista(20, { items: txt(60) }),\n  bloques: lista(12, { items: objeto({ tema: txt(100), resumen: txt(500) }) }),\n  puntos_clave: lista(12),\n  decisiones: lista(10),\n  tareas: lista(15, { items: objeto({ tarea: txt(250), responsable: txt(60), fecha_limite: txt(60) }) }),\n});\n\nreturn [{ json: {\n  peticion: {\n    model: MODELO,\n    stream: false,\n    format: esquema,\n    // Qwen's recommended sampling + anti-repetition; num_predict is a last safety stop\n    options: { temperature: 0.7, top_p: 0.8, top_k: 20, repeat_penalty: 1.1, num_predict: 3000, num_ctx },\n    messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }],\n  },\n} }];\n"
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a703",
+      "name": "Preparar petición a la IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.peticion) }}",
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a704",
+      "name": "Resumir con Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns the AI answer (JSON) into the minutes: Markdown file + HTML for the result page\nlet acta;\ntry {\n  acta = JSON.parse($json.message.content);\n} catch (e) {\n  throw new Error('La IA no ha devuelto un acta válida. Respuesta: ' + String($json.message?.content).slice(0, 300));\n}\nconst whisper = $('Transcribir con Whisper').first().json;\nconst audio = Object.values($('Formulario').first().binary)[0].fileName;\nconst base = audio.replace(/\\.[^.]+$/, '');\nconst ahora = new Date();\nconst fecha = ahora.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Madrid' });\nconst segundosIA = Math.round(($json.total_duration || 0) / 1e9);\n\nconst l = (a) => (Array.isArray(a) ? a : []).map((s) => String(s).trim()).filter(Boolean);\nconst participantes = l(acta.participantes);\nconst bloques = (acta.bloques || []).filter((b) => b && b.tema);\nconst puntos = l(acta.puntos_clave);\nconst decisiones = l(acta.decisiones);\nconst tareas = (acta.tareas || []).filter((t) => t && t.tarea);\nconst titulo = (acta.titulo || base).trim();\n\n// --- Markdown (the file that is saved and downloaded) ---\nconst md = [];\nmd.push(`# Acta: ${titulo}`, '');\nmd.push(`**Fecha:** ${fecha}  `, `**Audio:** ${audio}  `, `**Participantes:** ${participantes.join(', ') || 'No identificados'}`, '');\nmd.push('## Resumen ejecutivo', '', acta.resumen_ejecutivo || '', '');\nmd.push('## Temas tratados', '');\nbloques.forEach((b, i) => md.push(`### ${i + 1}. ${b.tema}`, '', b.resumen, ''));\nmd.push('## Puntos clave', '', ...(puntos.length ? puntos.map((p) => `- ${p}`) : ['- Ninguno']), '');\nmd.push('## Decisiones', '', ...(decisiones.length ? decisiones.map((d) => `- ${d}`) : ['- No se tomaron decisiones explícitas']), '');\nmd.push('## Tareas pendientes', '');\nif (tareas.length) {\n  md.push('| Tarea | Responsable | Fecha límite |', '|---|---|---|');\n  const c = (s) => String(s || '').replace(/\\|/g, '/').replace(/\\n/g, ' ');\n  tareas.forEach((t) => md.push(`| ${c(t.tarea)} | ${c(t.responsable)} | ${c(t.fecha_limite)} |`));\n} else {\n  md.push('- No hay tareas pendientes');\n}\nmd.push('', '---', '', '## Transcripción completa', '', (whisper.transcription || '').trim(), '');\nmd.push('', `*Acta generada automáticamente con Whisper + Ollama (${segundosIA} s de IA). Revísala antes de distribuirla.*`, '');\n\n// --- HTML (the result page of the form) ---\nconst e = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst ul = (a, vacio) => (a.length ? '<ul>' + a.map((x) => `<li>${x}</li>`).join('') + '</ul>' : `<p><i>${vacio}</i></p>`);\nconst html = [\n  `<p><b>${e(titulo)}</b> · ${e(fecha)}<br>Participantes: ${e(participantes.join(', ') || 'No identificados')}</p>`,\n  `<p><b>Resumen ejecutivo</b><br>${e(acta.resumen_ejecutivo)}</p>`,\n  '<p><b>Temas tratados</b></p>' + ul(bloques.map((b) => `<b>${e(b.tema)}:</b> ${e(b.resumen)}`), 'Sin temas'),\n  '<p><b>Puntos clave</b></p>' + ul(puntos.map(e), 'Ninguno'),\n  '<p><b>Decisiones</b></p>' + ul(decisiones.map(e), 'No se tomaron decisiones explícitas'),\n  '<p><b>Tareas pendientes</b></p>' + ul(tareas.map((t) => `${e(t.tarea)} — <b>${e(t.responsable)}</b> (${e(t.fecha_limite)})`), 'No hay tareas pendientes'),\n].join('');\n\nreturn [{ json: {\n  titulo, fecha, audio, participantes, resumen_ejecutivo: acta.resumen_ejecutivo, bloques, puntos_clave: puntos,\n  decisiones, tareas, segundos_ia: segundosIA, transcripcion_id: whisper.id, archivo: `${base}-acta.md`, markdown: md.join('\\n'), html,\n} }];\n"
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a705",
+      "name": "Crear acta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://whisper:9000/api/transcripciones/{{ $json.transcripcion_id }}/acta",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a709",
+      "name": "Guardar en el historial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "markdown",
+        "options": {
+          "fileName": "={{ $json.archivo }}"
+        }
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a706",
+      "name": "Convertir a archivo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/shared/actas/{{ $('Crear acta').item.json.archivo }}",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a707",
+      "name": "Guardar acta",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "returnBinary",
+        "inputDataFieldName": "data",
+        "completionTitle": "Acta lista",
+        "completionMessage": "={{ $('Crear acta').item.json.html }}<p>(El acta completa, con la transcripción, se ha descargado como archivo .md en tu carpeta de Descargas y está guardada en la carpeta <i>shared-data\\actas</i>.)</p><p><a href=\"http://localhost:9000/#/t/{{ $('Crear acta').item.json.transcripcion_id }}/acta\">Abrir el acta en el transcriptor</a> para descargarla en Word o volver a verla cuando quieras (está en el Historial).</p>",
+        "options": {
+          "appendAttribution": false,
+          "customCss": ":root{--font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;--color-background:#f6f7fb;--color-card-border:#dfe3ec;--color-card-shadow:rgba(20,24,40,.06);--color-header:#1c2030;--color-label:#1c2030;--color-header-subtext:#5b6275;--color-html-text:#1c2030;--color-html-link:#4f46e5;--color-link:#8a90a2;--color-focus-border:#4f46e5;--color-submit-btn-bg:#4f46e5;--border-radius-card:12px;--card-border-radius:12px;--font-size-header:24px;--font-size-paragraph:15px;--container-width:640px}"
+        }
+      },
+      "id": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a708",
+      "name": "Mostrar acta",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ],
+      "webhookId": "8b2f6c3a-3d4e-4f50-ab12-c3d4e5f6a7bb"
+    }
+  ],
+  "connections": {
+    "Formulario": {
+      "main": [
+        [
+          {
+            "node": "Transcribir con Whisper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribir con Whisper": {
+      "main": [
+        [
+          {
+            "node": "Preparar petición a la IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar petición a la IA": {
+      "main": [
+        [
+          {
+            "node": "Resumir con Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir con Ollama": {
+      "main": [
+        [
+          {
+            "node": "Crear acta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear acta": {
+      "main": [
+        [
+          {
+            "node": "Guardar en el historial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en el historial": {
+      "main": [
+        [
+          {
+            "node": "Convertir a archivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir a archivo": {
+      "main": [
+        [
+          {
+            "node": "Guardar acta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar acta": {
+      "main": [
+        [
+          {
+            "node": "Mostrar acta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -2,7 +2,7 @@
 
 Registro de lo que se hizo, en orden, con los problemas encontrados y cómo se resolvieron. Sirve para replicar el proyecto desde cero o para entender por qué algo está como está.
 
-Fecha: octubre de 2026. Equipo de pruebas: Windows 11 Pro, Intel i5-8265U, 16 GB RAM, gráfica Intel UHD 620 (sin NVIDIA).
+Fecha: octubre de 2026. Equipo de pruebas: portátil de gama media con Windows, sin GPU NVIDIA.
 
 ---
 
@@ -128,9 +128,56 @@ Pruebas realizadas (27/10/2026), sobre una instalación limpia hecha con `1-INST
 - Navegador (Chrome controlado con puppeteer): arrastrar un audio, esperar a "Lista", abrir, pulsar la frase 9 (el audio salta a 1:03 y la frase se resalta), editar y guardar, menú de descarga, buscador, subida de tres archivos con uno no válido (se rechaza con aviso).
 - Capturas en modo claro, oscuro y a 390 px de ancho (móvil).
 
-## 10. Pendiente / ideas
+## 10. Actas de reunión con IA (Fase 2)
 
-- Resumen automático de reuniones con un modelo de lenguaje (local con Ollama o por API de pago), por ejemplo como botón "Resumir" en la interfaz. Ver [WORKFLOWS.md](WORKFLOWS.md#ideas-de-ampliación).
+Objetivo del planteamiento: pasar la transcripción a un modelo de IA (OpenAI / Qwen) que detecte los puntos clave, organice la conversación por bloques y genere un resumen ejecutivo y la lista de tareas con responsables.
+
+Decisión: **Ollama local con `qwen3:4b-instruct`**, para mantener la idea del proyecto (gratis y sin que nada salga del equipo). Se añadió como cuarto contenedor y como un flujo nuevo de n8n (formulario `/form/acta`), sin tocar los que ya funcionaban.
+
+| Problema | Causa | Solución |
+|---|---|---|
+| La primera acta no terminaba nunca (20 min al 400 % de CPU para una reunión de 2 min) | El modelo entró en **bucle**: repetía la misma frase sin parar dentro de un apartado. Influía `temperature: 0.2` (demasiado baja para Qwen) | Muestreo recomendado por Qwen (`0.7` / `top_p 0.8` / `top_k 20`), `repeat_penalty 1.1` y, sobre todo, **`maxLength` / `maxItems` en el esquema JSON**: Ollama los aplica mientras genera, así que la respuesta siempre termina. `num_predict: 3000` como último freno |
+| Con esquema JSON, la IA escribía los apartados en orden alfabético (`bloques` antes que `titulo`) | Ollama ordena las propiedades del esquema | Se acepta: no afecta al resultado (el nodo *Crear acta* las ordena). Se probó a quitar el esquema y pedir la forma en el texto: funcionaba, pero sin límites duros no se puede garantizar que no haya bucles |
+| Tras reimportar y publicar el flujo, la siguiente ejecución usó la versión **antigua** | n8n conservaba en memoria la versión anterior | Reiniciar n8n después de publicar y comprobar en Postgres que `activeVersionId` apunta a la versión nueva |
+| El acta se generaba pero fallaba al guardarla: `the given path is a directory` | En *Guardar acta* se usaba `$json.archivo`, pero tras *Convertir a archivo* `$json` ya no tiene ese campo y la ruta quedaba en `/shared/actas/` | Leer el nombre de `$('Crear acta').item.json.archivo` |
+| Un envío al formulario no creó ninguna ejecución | Se envió mientras n8n terminaba de arrancar | Esperar unos segundos tras el reinicio |
+| `docker compose exec … --input=/tmp/…` desde Git Bash fallaba con `ENOENT C:/Users/…/Temp/…` | Git Bash convierte las rutas `/tmp/…` en rutas de Windows | Ejecutar esos comandos desde PowerShell (como hace el instalador) |
+| El sistema se quedó con 0,5 GB de RAM libre durante las pruebas | Docker (WSL) ocupa ~7,3 GB: IA 3,3 GB + Whisper 0,6 GB + n8n/Postgres 0,5 GB + la propia máquina virtual | Documentado como requisito: 16 GB de RAM para las actas; cerrar otros programas pesados |
+
+Pruebas realizadas (27/10/2026): reunión de prueba de 2 minutos (generada con la voz de Windows, 4 personas, 3 temas, cifras, 2 decisiones y 4 tareas), enviada **3 veces** por el formulario: 3 de 3 correctas, entre 3 min 10 s y 4 min. Whisper la transcribió casi sin errores. Las 3 actas recogieron bien el resumen, los temas, las cifras y las decisiones. Responsables: sin participantes en el formulario falló 1 de 4 en cada prueba (la IA no sabe quién dice «yo me encargo»); con título y participantes, 4 de 4.
+
+## 11. Enviar el acta a Notion (Fase 3)
+
+Objetivo del planteamiento: guardar el acta en Google Docs o Notion y avisar por Slack o correo.
+
+Decisiones:
+
+- **Notion** primero. El envío es **manual, con un botón, después de revisar el acta**: la IA puede equivocarse (sobre todo con los responsables) y, al enviarla, el acta sale del equipo.
+- El envío lo hace **n8n** (flujo `acta-notion.json` con *webhook*), no el transcriptor: el secreto de Notion queda solo en la credencial de n8n, cifrada, y nunca pasa por el chat ni por los archivos del proyecto.
+- Las actas van a una **tabla «Actas»** que el flujo crea la primera vez dentro de la página elegida (fecha, participantes, nº de tareas), y las tareas son **casillas** para marcarlas en Notion.
+- La credencial se conecta sola: `1-INSTALAR.bat` busca una credencial `notionApi` y pone su id en el flujo al importarlo.
+
+| Problema | Causa | Solución |
+|---|---|---|
+| n8n pedía crear la cuenta de propietario al entrar en el panel | El instalador nunca crea la cuenta (los formularios funcionan sin ella) | Crearla al abrir http://localhost:5678; es local, no una cuenta de internet |
+| El id de la credencial es distinto en cada equipo | n8n genera ids al crear credenciales | `CREDENCIAL_NOTION` en el JSON y sustitución en el instalador |
+| La credencial de Notion de n8n manda por defecto `Notion-Version: 2022-02-22` | Valor fijo de n8n cuando no se indica | Cabecera `Notion-Version: 2022-06-28` en los nodos HTTP |
+
+**Aviso por correo**: segundo botón, **Enviar por correo** (flujo `acta-correo.json`, nodo *Send Email* con credencial SMTP). Independiente de Notion: el correo lleva el resumen, las decisiones y las tareas en el cuerpo y el acta completa en Word adjunta; si el acta ya está en Notion, incluye el enlace. Se eligió correo y no Slack porque todo el mundo tiene correo y con Gmail basta una contraseña de aplicación.
+
+| Problema (correo) | Causa | Solución |
+|---|---|---|
+| Sin credencial de correo, el transcriptor decía «enviado» | Con *On error: continue*, si falta la credencial n8n pasa el elemento de entrada tal cual, sin campo `error` | *Resultado* solo da por bueno el envío si el servidor devolvió `accepted` |
+
+Prueba del correo (28/10/2026) con un servidor de correo de pruebas local (Mailpit, borrado después): llegó a los 2 destinatarios con asunto, HTML correcto y el Word adjunto (38 KB, se abre bien). Mensajes comprobados: dirección no válida y falta de credencial.
+
+Pruebas de Notion (28/10/2026): 3 actas enviadas (una de 7 min 39 s); la primera creó la tabla y la página en ~3 s, las siguientes ~1 s. Comprobados los mensajes de error: enlace que no es de Notion y página sin la integración conectada (no se pierde la página ya configurada).
+
+## 12. Pendiente / ideas
+
+- Actas de reuniones largas (más de ~1 h 15 min): resumir por trozos. Medir el tiempo con una reunión real de 1 hora.
+- Probar el correo con una cuenta real de Gmail (contraseña de aplicación).
+- Slack y Google Docs como alternativas (opcional).
 - Subir el *timeout* de 30 min de los flujos de n8n para reuniones de más de 2 h (la interfaz web no tiene ese límite).
 - Publicar en GitHub (código) con el ZIP como *Release*. Antes: confirmar la licencia del repositorio original.
 

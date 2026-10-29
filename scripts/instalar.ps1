@@ -1,8 +1,8 @@
-﻿# Instalación completa del Transcriptor: Docker, claves, contenedores y workflows de n8n.
+﻿# Instalación completa del Transcriptor: Docker, claves, contenedores, modelo de IA y workflows de n8n.
 # Se puede ejecutar varias veces sin problema (no borra datos).
 . "$PSScriptRoot\comun.ps1"
 
-Escribir-Titulo 'INSTALACIÓN DEL TRANSCRIPTOR DE AUDIO (Whisper + n8n)'
+Escribir-Titulo 'INSTALACIÓN DEL TRANSCRIPTOR DE AUDIO (Whisper + n8n + Ollama)'
 Write-Host "   Carpeta: $Raiz"
 
 # --- 1. Ubicación de la carpeta -------------------------------------------
@@ -54,11 +54,11 @@ if (-not (Test-Path '.env')) {
 } else {
     Escribir-Ok 'Ya existía la configuración (.env); se mantiene.'
 }
-New-Item -ItemType Directory -Force 'shared-data\audios', 'shared-data\transcripciones' | Out-Null
+New-Item -ItemType Directory -Force 'shared-data\audios', 'shared-data\transcripciones', 'shared-data\actas' | Out-Null
 
 # --- 4. Construir y arrancar ----------------------------------------------
 Escribir-Paso 'Paso 3 de 5: descargando y preparando los programas'
-Write-Host '   La PRIMERA vez tarda entre 10 y 30 minutos (descarga unos 3 GB).'
+Write-Host '   La PRIMERA vez tarda entre 20 y 60 minutos (descarga unos 9 GB).'
 Write-Host '   No cierres esta ventana aunque parezca parada.'
 # La imagen se construye con "docker build": Docker Compose v5 siempre usa "bake",
 # que falla de forma intermitente en Windows ("failed to execute bake: exit status 1")
@@ -81,29 +81,62 @@ if (-not (Esperar-Url $UrlEstadoWhisper 900 'Arrancando Whisper (la primera vez 
     Terminar 1
 }
 Escribir-Ok 'Whisper listo.'
+Write-Host "   Descargando el modelo de IA para las actas ($ModeloIA, unos 2,5 GB)..."
+docker compose exec -T ollama ollama pull $ModeloIA
+if ($LASTEXITCODE -ne 0) {
+    Escribir-Error 'No se pudo descargar el modelo de IA. Revisa tu conexión a Internet y vuelve a ejecutar 1-INSTALAR.bat'
+    Terminar 1
+}
+Escribir-Ok 'Modelo de IA listo.'
 
 # --- 5. Workflows de n8n --------------------------------------------------
-Escribir-Paso 'Paso 5 de 5: configurando el formulario de transcripción'
-foreach ($f in 'transcribir-audios.json', 'formulario-transcribir.json') {
-    docker compose cp ".\workflow\$f" "n8n:/tmp/$f" | Out-Null
+Escribir-Paso 'Paso 5 de 5: configurando los formularios de transcripción y de actas'
+# Credenciales de Notion y de correo: si ya se crearon en n8n, los flujos de envío las usan
+# (el JSON lleva un marcador en lugar del id). Por eso, tras crearlas, basta con volver a
+# ejecutar 1-INSTALAR.bat para conectarlas.
+$creds = docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 n8n sh -c 'n8n export:credentials --all --output=/tmp/cred.json >/dev/null 2>&1; cat /tmp/cred.json 2>/dev/null; rm -f /tmp/cred.json' | Out-String
+$creds = if ($creds.Trim()) { @(($creds | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() }
+$conectadas = @()
+foreach ($c in @(('acta-notion.json', 'notionApi', 'CREDENCIAL_NOTION', 'Notion'), ('acta-correo.json', 'smtp', 'CREDENCIAL_CORREO', 'correo'))) {
+    $json = [IO.File]::ReadAllText("$Raiz\workflow\$($c[0])", [Text.Encoding]::UTF8)
+    $cred = $creds | Where-Object { $_.type -eq $c[1] } | Select-Object -First 1
+    if ($cred) { $json = $json.Replace('"' + $c[2] + '"', '"' + $cred.id + '"'); $conectadas += $c[3] }
+    [IO.File]::WriteAllText("$env:TEMP\$($c[0])", $json, (New-Object Text.UTF8Encoding $false))
+    docker compose cp "$env:TEMP\$($c[0])" "n8n:/tmp/$($c[0])" | Out-Null
+    Remove-Item "$env:TEMP\$($c[0])"
+}
+
+foreach ($f in 'transcribir-audios.json', 'formulario-transcribir.json', 'acta-reunion.json', 'acta-notion.json', 'acta-correo.json') {
+    if ($f -notlike 'acta-[nc]*') { docker compose cp ".\workflow\$f" "n8n:/tmp/$f" | Out-Null }
     # Puerto alternativo: el n8n en marcha ya usa el 5679 para sus procesos internos
     docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 n8n n8n import:workflow "--input=/tmp/$f" | Out-Null
     if ($LASTEXITCODE -ne 0) { Escribir-Error "No se pudo importar $f"; Terminar 1 }
 }
-docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 n8n n8n publish:workflow --id=Dbqa9QP06vsMRI5I | Out-Null
-if ($LASTEXITCODE -ne 0) { Escribir-Error 'No se pudo activar el formulario.'; Terminar 1 }
+foreach ($id in 'Dbqa9QP06vsMRI5I', 'Acta7Rq2Lm9XwP4e', 'Notion3Kx8Vb5QmZ', 'Correo5Tn7Wq2HsL') {
+    docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5690 n8n n8n publish:workflow "--id=$id" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Escribir-Error 'No se pudieron activar los formularios.'; Terminar 1 }
+}
 docker compose restart n8n | Out-Null
 if (-not (Esperar-Url $UrlFormulario 300 'Activando el formulario')) {
     Escribir-Error 'El formulario no responde. Prueba a ejecutar 2-INICIAR.bat en unos minutos.'
     Terminar 1
 }
-Escribir-Ok 'Formulario activo.'
+if (-not (Esperar-Url $UrlActa 120 'Activando el formulario de actas')) {
+    Escribir-Error 'El formulario de actas no responde. Prueba a ejecutar 2-INICIAR.bat en unos minutos.'
+    Terminar 1
+}
+Escribir-Ok 'Formularios activos.'
+foreach ($envio in 'Notion', 'correo') {
+    if ($conectadas -contains $envio) { Escribir-Ok "Envío de actas por $envio conectado." }
+    else { Write-Host "   (Envío de actas por $envio sin conectar: es opcional, ver ""LEEME PRIMERO.txt"")" }
+}
 
 # --- Fin --------------------------------------------------------------------
 Escribir-Titulo 'INSTALACIÓN TERMINADA'
 Write-Host "   Transcriptor:         $UrlInterfaz" -ForegroundColor Green
 Write-Host '   (también con doble clic en "Abrir transcriptor")'
 Write-Host "   Formulario sencillo:  $UrlFormulario"
+Write-Host "   Acta de reunión (IA): $UrlActa"
 Write-Host ''
 Write-Host '   Cada día:  2-INICIAR.bat para arrancar  |  3-PARAR.bat para apagar'
 Start-Process $UrlInterfaz

@@ -9,6 +9,9 @@ Set-Location $Raiz
 $UrlInterfaz = 'http://localhost:9000'
 $UrlEstadoWhisper = 'http://localhost:9000/api/estado'
 $UrlFormulario = 'http://localhost:5678/form/transcribir'
+$UrlActa = 'http://localhost:5678/form/acta'
+# Modelo de lenguaje de Ollama que redacta las actas
+$ModeloIA = 'qwen3:4b-instruct'
 $DockerDesktopExe = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
 
 function Escribir-Titulo($texto) {

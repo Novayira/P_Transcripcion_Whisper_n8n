@@ -5,6 +5,7 @@ volumes:
   n8n_storage:
   postgres_storage:
   whisper_storage:
+  ollama_storage:
 
 networks:
   video-kit-network:
@@ -71,6 +72,32 @@ services:
     volumes:
       - whisper_storage:/root/.cache/whisper
       - ./shared-data:/shared
+    # For GPU acceleration, uncomment the following lines
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  ollama:
+    # Local language model used to write the meeting minutes (model pulled by scripts/instalar.ps1)
+    image: ollama/ollama:0.40.11
+    hostname: ollama
+    networks:
+      - video-kit-network
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      # Keep the model in RAM for 10 min after a summary, then free it
+      - OLLAMA_KEEP_ALIVE=10m
+      # Halve the RAM used by long transcripts (context memory in 8-bit)
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+    volumes:
+      - ollama_storage:/root/.ollama
     # For GPU acceleration, uncomment the following lines
     # deploy:
     #   resources:

@@ -40,7 +40,7 @@ Se puede ejecutar varias veces: continúa donde se quedó y no borra datos.
 | 2 · Configuración | Si no existe `.env`, lo crea desde `.env.example` sustituyendo `POSTGRES_PASSWORD`, `N8N_ENCRYPTION_KEY` y `N8N_USER_MANAGEMENT_JWT_SECRET` por 64 caracteres hexadecimales aleatorios. Crea `shared-data\audios` y `shared-data\transcripciones` |
 | 3 · Contenedores | `docker build -t transcriptor-whisper .\whisper` y después `docker compose up -d`. No se usa `docker compose up --build`: Docker Compose v5 construye siempre con *bake*, que falla de forma intermitente en Windows |
 | 4 · Espera | `http://localhost:5678/healthz` (hasta 5 min) y `http://localhost:9000/api/estado` (hasta 15 min: la primera vez Whisper descarga el modelo) |
-| 5 · Flujos | Copia los dos JSON al contenedor, los importa (`n8n import:workflow`, con `N8N_RUNNERS_BROKER_PORT=5690`), publica el formulario (`publish:workflow --id=Dbqa9QP06vsMRI5I`), reinicia n8n y espera a que el formulario responda |
+| 5 · Flujos | Busca las credenciales de Notion y de correo en n8n (`n8n export:credentials`) y, si las hay, pone sus ids en `acta-notion.json` y `acta-correo.json` (en lugar de `CREDENCIAL_NOTION` / `CREDENCIAL_CORREO`). Copia los cinco JSON al contenedor, los importa (`n8n import:workflow`, con `N8N_RUNNERS_BROKER_PORT=5690`), publica los formularios y los flujos de Notion y correo (`publish:workflow`), reinicia n8n y espera a que los formularios respondan |
 | Fin | Abre la interfaz (`http://localhost:9000`) en el navegador |
 
 No crea cuenta de n8n: el formulario funciona sin ella. La cuenta solo se pide al abrir el panel (http://localhost:5678) para editar flujos, y es local.

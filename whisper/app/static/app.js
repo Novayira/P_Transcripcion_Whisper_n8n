@@ -7,7 +7,8 @@ const LANGUAGES = [
   ['eu', 'Euskera'], ['pt', 'Portugués'], ['fr', 'Francés'], ['it', 'Italiano'], ['de', 'Alemán'],
 ];
 const LANG_NAMES = Object.fromEntries(LANGUAGES.filter(([c]) => c !== 'auto'));
-const ORIGINS = { web: 'Web', formulario: 'Formulario n8n', carpeta: 'Carpeta', api: 'API' };
+const ORIGINS = { web: 'Web', formulario: 'Formulario n8n', carpeta: 'Carpeta', acta: 'Formulario de actas', api: 'API' };
+const ACTA_FORM = 'http://localhost:5678/form/acta';
 
 const state = {
   entries: [],
@@ -57,6 +58,10 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  acta: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  notion: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 16V8l6 8V8"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
 };
 function icon(name, size = 18) {
   return el('span', {
@@ -125,6 +130,7 @@ async function api(path, options = {}) {
 }
 
 const isActive = (e) => e.estado === 'en_cola' || e.estado === 'procesando';
+const actaBusy = (e) => e.acta_estado === 'en_cola' || e.acta_estado === 'generando';
 
 function statusChip(e) {
   const map = {
@@ -155,6 +161,33 @@ function progressInfo(e) {
   };
 }
 
+// Texto y fracción de progreso (estimada por tiempo) de un acta que se está creando
+function actaProgressInfo(e) {
+  if (e.acta_estado === 'en_cola') {
+    return { text: e.acta_posicion > 1 ? `Acta en cola · hay ${e.acta_posicion - 1} antes` : 'Acta en cola · empieza enseguida', frac: 0 };
+  }
+  const elapsed = e.acta_segundos || 0, total = e.acta_estimado || 0;
+  if (!total) return { text: 'Creando el acta…', frac: null };
+  const left = total - elapsed;
+  return {
+    text: `Creando el acta · ${left > 30 ? `quedan ${fmtRemaining(left)}` : 'ya casi está'} (estimado)`,
+    frac: Math.min(elapsed / total, 0.97),
+  };
+}
+
+// Acción de acta dentro de una fila de lista (la fila ya es un enlace: no se puede anidar otro <a>)
+function actaButton(e) {
+  const go = (hash) => (ev) => { ev.preventDefault(); ev.stopPropagation(); location.hash = hash; };
+  if (e.acta) {
+    return el('button', { class: 'btn btn-sm btn-primary', type: 'button', title: 'Ver el acta de esta reunión', onclick: go(`#/t/${e.id}/acta`) },
+      icon('acta', 15), 'Ver acta');
+  }
+  if (actaBusy(e)) return el('span', { class: 'chip run' }, el('span', { class: 'dot' }), 'Creando acta');
+  if (e.estado !== 'lista') return null;
+  return el('button', { class: 'btn btn-sm', type: 'button', title: 'Crear el acta de esta reunión con IA', onclick: go(`#/t/${e.id}/crear-acta`) },
+    icon('spark', 15), 'Crear acta');
+}
+
 function progressBar(frac) {
   return el('div', { class: `progress${frac == null ? ' indeterminate' : ''}`, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': frac == null ? null : Math.round(frac * 100) },
     el('div', { style: `width:${Math.round((frac || 0) * 100)}%` }));
@@ -165,13 +198,16 @@ function progressBar(frac) {
 async function poll() {
   clearTimeout(pollTimer);
   try {
-    const before = new Map(state.entries.map((e) => [e.id, e.estado]));
+    const before = new Map(state.entries.map((e) => [e.id, e]));
     state.entries = await api('/api/transcripciones');
     state.loaded = true;
     for (const e of state.entries) {
-      if (before.get(e.id) && isActive({ estado: before.get(e.id) }) && e.estado === 'lista' && state.sessionIds.includes(e.id)) {
+      const old = before.get(e.id);
+      if (old && isActive(old) && e.estado === 'lista' && state.sessionIds.includes(e.id)) {
         toast(`«${e.nombre}» ya está transcrito`);
       }
+      if (old && actaBusy(old) && e.acta) toast(`El acta de «${e.nombre}» está lista`);
+      if (old && actaBusy(old) && e.acta_estado === 'error') toast(`No se pudo crear el acta de «${e.nombre}»`);
     }
     if (state.entries.some(isActive) && !poll.ratioLoaded) {
       // Relación tiempo de proceso / duración en este equipo, para estimar antes de que haya progreso
@@ -183,7 +219,7 @@ async function poll() {
   } catch (err) {
     console.warn(err);
   }
-  const busy = state.entries.some(isActive) || state.uploads.length;
+  const busy = state.entries.some(isActive) || state.entries.some(actaBusy) || state.uploads.length;
   pollTimer = setTimeout(poll, busy ? 1500 : 10000);
 }
 
@@ -274,6 +310,12 @@ function viewTranscribe(root) {
       el('p', { class: 'notice' }, icon('lock', 16),
         el('span', {}, 'El audio se procesa en este ordenador y no sale de él. Cuando termine de subirse puedes cerrar la página: la transcripción sigue y aparecerá en ',
           el('a', { href: '#/historial' }, 'Historial'), '.'))),
+    el('div', { class: 'card promo' },
+      el('span', { class: 'item-icon' }, icon('spark')),
+      el('div', { class: 'grow' },
+        el('strong', {}, '¿Es una reunión? Crea su acta con IA'),
+        el('div', { class: 'muted small' }, 'Cuando el audio esté transcrito, pulsa «Crear acta» (en la transcripción o en el Historial): resumen ejecutivo, temas, decisiones y tareas con responsables. También puedes hacerlo todo de una vez con el formulario de actas de n8n.')),
+      el('a', { class: 'btn', href: ACTA_FORM, target: '_blank', rel: 'noopener' }, icon('acta', 16), 'Formulario de actas')),
     queueTitle, queueList,
     el('p', { class: 'footer' }, 'También puedes usar el ', el('a', { href: 'http://localhost:5678/form/transcribir' }, 'formulario sencillo de n8n'),
       ' · Los .txt se guardan en la carpeta shared-data\\transcripciones'),
@@ -316,8 +358,7 @@ function viewTranscribe(root) {
         el('div', { class: 'item-title' }, e.nombre),
         el('div', { class: 'item-meta' }, el('span', {}, info.text)),
         isActive(e) ? progressBar(info.frac) : null),
-      el('div', { class: 'item-side' }, statusChip(e),
-        e.estado === 'lista' ? el('span', { class: 'btn btn-sm' }, 'Ver') : null));
+      el('div', { class: 'item-side' }, statusChip(e), actaButton(e)));
   }
 
   update();
@@ -381,7 +422,7 @@ function viewHistory(root) {
           ? el('div', { class: 'item-preview' }, info.text)
           : preview ? el('div', { class: 'item-preview' }, preview) : null,
         isActive(e) ? progressBar(info.frac) : null),
-      el('div', { class: 'item-side' }, statusChip(e)));
+      el('div', { class: 'item-side' }, statusChip(e), actaButton(e)));
   }
 
   update();
@@ -391,9 +432,12 @@ function viewHistory(root) {
 
 // --- Vista: Detalle (reproductor, edición, exportar) ---------------------------
 
-function viewDetail(root, id) {
+function viewDetail(root, id, openActaForm) {
   let rendered = null;   // estado con el que se pintó la vista
   let audio = null, segEls = [], current = -1, follow = true;
+  let actaFormOpen = false;
+  const actaBtnSlot = el('div', { class: 'slot' });   // botón Ver acta / Crear acta, dentro de las acciones
+  const actaSlot = el('div', {});                      // formulario, progreso o error del acta
   try { follow = localStorage.getItem('seguir') !== 'no'; } catch (e) { /* */ }
 
   root.append(el('a', { class: 'back', href: '#/historial' }, icon('back', 16), 'Historial'));
@@ -456,7 +500,62 @@ function viewDetail(root, id) {
     });
 
     audio.addEventListener('timeupdate', () => highlight(audio.currentTime));
-    body.replaceChildren(head, player, el('div', { id: 'edit-slot' }), transcript);
+    body.replaceChildren(head, actaSlot, player, el('div', { id: 'edit-slot' }), transcript);
+    if (openActaForm && !e.acta && !actaBusy(e)) actaFormOpen = true;
+    openActaForm = false;
+    paintActa();
+  }
+
+  // --- Acta: botón, formulario para crearla, progreso y errores ---
+  function paintActa() {
+    const e = state.detail;
+    if (e.acta) {
+      actaBtnSlot.replaceChildren(el('a', { class: 'btn btn-primary', href: `#/t/${e.id}/acta` }, icon('acta', 16), 'Ver acta'));
+      actaSlot.replaceChildren();
+      return;
+    }
+    if (actaBusy(e)) {
+      const info = actaProgressInfo(e);
+      actaBtnSlot.replaceChildren();
+      actaSlot.replaceChildren(el('div', { class: 'card acta-status' }, icon('spark', 20),
+        el('div', { class: 'grow' }, el('strong', {}, info.text), progressBar(info.frac),
+          el('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'La IA está redactando el acta en este ordenador. Puedes seguir usando el transcriptor o cerrar la página: el acta aparecerá aquí y en el Historial.'))));
+      return;
+    }
+    actaBtnSlot.replaceChildren(el('button', { class: 'btn btn-primary', type: 'button',
+      onclick: () => { actaFormOpen = true; paintActa(); } }, icon('spark', 16), 'Crear acta'));
+    const error = e.acta_estado === 'error'
+      ? el('div', { class: 'acta-error' }, icon('info', 16), el('span', {}, e.acta_error || 'No se pudo crear el acta.')) : null;
+    actaSlot.replaceChildren(...[error, actaFormOpen ? actaForm(e) : null].filter(Boolean));
+  }
+
+  function actaForm(e) {
+    const people = el('input', { class: 'field', id: 'acta-participantes', placeholder: 'Ana, Luis, Marta…', maxlength: 500 });
+    const title = el('input', { class: 'field', id: 'acta-titulo', placeholder: e.nombre, maxlength: 200 });
+    const create = el('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      create.disabled = true;
+      try {
+        Object.assign(state.detail, await api(`/api/transcripciones/${e.id}/acta/generar`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ participantes: people.value, titulo: title.value }),
+        }));
+        actaFormOpen = false;
+        paintActa();
+        poll();
+      } catch (err) { create.disabled = false; toast(err.message); }
+    } }, icon('spark', 16), 'Crear acta');
+    const form = el('div', { class: 'card acta-form' },
+      el('div', {}, el('strong', {}, 'Crear el acta de esta reunión'),
+        el('p', { class: 'muted small', style: 'margin:4px 0 0' },
+          'Una IA instalada en este ordenador redacta el resumen ejecutivo, los temas, las decisiones y las tareas con responsables. Tarda unos minutos.')),
+      el('div', { class: 'acta-fields' },
+        el('label', { for: 'acta-participantes' }, 'Participantes ', el('span', { class: 'muted' }, '(opcional, separados por comas: ayuda a acertar quién hace cada tarea)'), people),
+        el('label', { for: 'acta-titulo' }, 'Título ', el('span', { class: 'muted' }, '(opcional)'), title)),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn', type: 'button', onclick: () => { actaFormOpen = false; paintActa(); } }, 'Cancelar'),
+        create));
+    setTimeout(() => people.focus(), 0);
+    return form;
   }
 
   function statusCard(e) {
@@ -477,6 +576,7 @@ function viewDetail(root, id) {
       onclick: (ev) => { ev.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute('aria-expanded', String(!menu.hidden)); } },
     icon('down', 16), 'Descargar');
     return el('div', { class: 'actions' },
+      actaBtnSlot,
       el('button', { class: 'btn', type: 'button', onclick: () => copyText(e) }, icon('copy', 16), 'Copiar'),
       el('div', { class: 'menu' }, menuBtn, menu),
       el('button', { class: 'btn', type: 'button', onclick: () => startEdit(titleBox) }, icon('edit', 16), 'Editar'),
@@ -588,7 +688,14 @@ function viewDetail(root, id) {
   function update() {
     // Solo se repinta mientras está en curso; una vez lista no se toca (reproductor/edición)
     const e = state.entries.find((x) => x.id === id);
-    if (!e || !state.detail || rendered === 'lista') return;
+    if (!e || !state.detail) return;
+    if (rendered === 'lista') {
+      // Solo cambia la parte del acta (el formulario abierto no se toca mientras no haya novedades)
+      const changed = e.acta !== state.detail.acta || e.acta_estado !== state.detail.acta_estado;
+      for (const k of ['acta', 'acta_estado', 'acta_error', 'acta_segundos', 'acta_estimado', 'acta_posicion']) state.detail[k] = e[k];
+      if (changed || actaBusy(e)) paintActa();
+      return;
+    }
     if (e.estado === 'lista') { load(); return; }
     Object.assign(state.detail, e);
     const card = body.querySelector('.status-card');
@@ -597,6 +704,218 @@ function viewDetail(root, id) {
 
   load();
   return { name: 'detalle', update, cleanup: () => { if (audio) audio.pause(); } };
+}
+
+// --- Vista: Acta de reunión (generada por el flujo de n8n con Ollama) -----------
+
+function viewActa(root, id) {
+  root.append(el('a', { class: 'back', href: `#/t/${id}` }, icon('back', 16), 'Transcripción'));
+  const body = el('div', {}, el('p', { class: 'empty' }, 'Cargando…'));
+  root.append(body);
+  let current = null;        // acta mostrada
+  let notionAsk = false;     // pedir el enlace de la página (solo la primera vez o si falla el acceso)
+  let notionBusy = false;
+  let notionError = '';
+  const notionBtnSlot = el('span', { class: 'slot' });
+  const notionSlot = el('div', { class: 'slot' });
+  let currentEntry = null;
+  let mailOpen = false;
+  let mailBusy = false;
+  let mailError = '';
+  let mailDraft = null;      // { de, para }: lo escrito en el formulario (empieza con lo de la última vez)
+  const mailSlot = el('div', { class: 'slot' });
+
+  async function load() {
+    try {
+      const [entry, acta] = await Promise.all([api(`/api/transcripciones/${id}`), api(`/api/transcripciones/${id}/acta`)]);
+      render(entry, acta);
+    } catch (err) {
+      body.replaceChildren(el('div', { class: 'empty card' }, icon('inbox', 36),
+        el('p', {}, 'Esta transcripción no tiene acta o se ha borrado.'),
+        el('div', { class: 'actions', style: 'justify-content:center' },
+          el('a', { class: 'btn', href: `#/t/${id}` }, 'Volver a la transcripción'),
+          el('a', { class: 'btn btn-primary', href: `#/t/${id}/crear-acta` }, icon('spark', 16), 'Crear acta'))));
+    }
+  }
+
+  function render(entry, acta) {
+    current = acta;
+    currentEntry = entry;
+    paintNotion();
+    paintMail();
+    const exportUrl = (fmt) => `/api/transcripciones/${id}/acta/exportar?formato=${fmt}`;
+    const head = el('div', { class: 'detail-head' },
+      el('div', { class: 'detail-title' },
+        el('span', { class: 'chip acta' }, icon('acta', 13), 'Acta de reunión'),
+        el('h1', { style: 'margin-top:8px' }, acta.titulo),
+        el('div', { class: 'item-meta', style: 'margin-top:6px' },
+          el('span', {}, icon('cal', 14), dateFmt.format(new Date(acta.creado))),
+          entry.duracion ? el('span', {}, icon('clock', 14), fmtDuration(entry.duracion)) : null,
+          el('span', {}, icon('file', 14), entry.archivo_original))),
+      el('div', { class: 'actions' },
+        el('a', { class: 'btn btn-primary', href: exportUrl('docx'), download: '' }, icon('down', 16), 'Descargar Word'),
+        el('a', { class: 'btn', href: exportUrl('md'), download: '' }, icon('down', 16), 'Markdown (.md)'),
+        el('button', { class: 'btn', type: 'button', onclick: () => copyActa(exportUrl('md')) }, icon('copy', 16), 'Copiar'),
+        notionBtnSlot,
+        el('button', { class: 'btn', type: 'button', onclick: openMail }, icon('mail', 16), 'Enviar por correo')));
+
+    const section = (title, ...content) => el('section', { class: 'acta-section' }, el('h2', {}, title), ...content);
+    const bullets = (values, empty) => (values.length
+      ? el('ul', {}, values.map((v) => el('li', {}, v)))
+      : el('p', { class: 'muted' }, empty));
+
+    const tasks = acta.tareas.length
+      ? el('div', { class: 'table-wrap' }, el('table', { class: 'tasks' },
+        el('thead', {}, el('tr', {}, el('th', {}, 'Tarea'), el('th', {}, 'Responsable'), el('th', {}, 'Fecha límite'))),
+        el('tbody', {}, acta.tareas.map((t) => el('tr', {},
+          el('td', {}, t.tarea),
+          el('td', {}, t.responsable === 'Sin asignar' ? el('span', { class: 'muted' }, t.responsable) : t.responsable),
+          el('td', {}, t.fecha_limite === 'Sin fecha' ? el('span', { class: 'muted' }, t.fecha_limite) : t.fecha_limite))))))
+      : el('p', { class: 'muted' }, 'No hay tareas pendientes.');
+
+    body.replaceChildren(head, notionSlot, mailSlot,
+      el('div', { class: 'card acta' },
+        section('Participantes', el('p', {}, acta.participantes.join(', ') || el('span', { class: 'muted' }, 'No identificados'))),
+        section('Resumen ejecutivo', el('p', {}, acta.resumen_ejecutivo)),
+        section('Temas tratados', acta.bloques.length
+          ? el('ol', {}, acta.bloques.map((b) => el('li', {}, el('strong', {}, b.tema), el('div', {}, b.resumen))))
+          : el('p', { class: 'muted' }, 'Sin temas.')),
+        section('Puntos clave', bullets(acta.puntos_clave, 'Ninguno.')),
+        section('Decisiones', bullets(acta.decisiones, 'No se tomaron decisiones explícitas.')),
+        section('Tareas pendientes', tasks)),
+      el('p', { class: 'notice' }, icon('info', 16),
+        el('span', {}, 'Borrador redactado por una IA local',
+          acta.segundos_ia ? ` en ${fmtDuration(acta.segundos_ia)}` : '',
+          '. Revísalo antes de enviarlo: puede equivocarse, sobre todo al asignar responsables. La transcripción completa va incluida en el Word y en el .md.')));
+  }
+
+  // Notion: se envía con un botón, después de revisar el acta. n8n crea la página (flujo «Enviar acta a Notion»)
+  function paintNotion() {
+    notionBtnSlot.replaceChildren(current.notion_url
+      ? el('a', { class: 'btn', href: current.notion_url, target: '_blank', rel: 'noopener' }, icon('notion', 16), 'Abrir en Notion')
+      : el('button', { class: 'btn', type: 'button', disabled: notionBusy, onclick: startNotion }, icon('notion', 16), notionBusy ? 'Enviando…' : 'Enviar a Notion'));
+    const parts = [];
+    if (notionError) parts.push(el('div', { class: 'acta-error' }, icon('info', 16), el('span', {}, notionError)));
+    if (notionBusy) parts.push(el('p', { class: 'notice' }, icon('notion', 16), el('span', {}, 'Enviando el acta a Notion…')));
+    else if (notionAsk) parts.push(notionForm());
+    else if (current.notion_url) {
+      parts.push(el('p', { class: 'muted small notion-sent' }, `Enviada a Notion: ${fmtWhen(current.notion_enviado).toLowerCase()}. `,
+        el('button', { class: 'link-btn', type: 'button', title: 'Crea otra página en Notion con esta acta', onclick: () => sendNotion() }, 'Enviar otra copia')));
+    }
+    notionSlot.replaceChildren(...parts);
+  }
+
+  function notionForm() {
+    const link = el('input', { class: 'field', id: 'notion-pagina', placeholder: 'https://www.notion.so/…', autocomplete: 'off',
+      onkeydown: (ev) => { if (ev.key === 'Enter') submit(); } });
+    const submit = () => (link.value.trim() ? sendNotion(link.value) : link.focus());
+    setTimeout(() => link.focus(), 0);
+    return el('div', { class: 'card acta-form' },
+      el('div', {}, el('strong', {}, '¿En qué página de Notion se guardan las actas?'),
+        el('p', { class: 'muted small', style: 'margin:4px 0 0' },
+          'Pega el enlace de la página (en Notion: Compartir → Copiar enlace). La página tiene que tener conectada tu integración (··· → Conexiones). ',
+          'Solo se pide la primera vez: dentro se crea una tabla «Actas» con todas las que envíes.')),
+      el('label', { class: 'notion-field', for: 'notion-pagina' }, 'Enlace de la página', link),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn', type: 'button', onclick: () => { notionAsk = false; notionError = ''; paintNotion(); } }, 'Cancelar'),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: submit }, icon('notion', 16), 'Enviar a Notion')));
+  }
+
+  async function startNotion() {
+    notionError = '';
+    try { notionAsk = !(await api('/api/notion')).configurado; } catch (err) { notionAsk = false; }
+    if (notionAsk) paintNotion();
+    else sendNotion();
+  }
+
+  async function sendNotion(pagina = '') {
+    notionBusy = true;
+    notionError = '';
+    paintNotion();
+    try {
+      const { url } = await api(`/api/transcripciones/${id}/acta/notion`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pagina }),
+      });
+      Object.assign(current, { notion_url: url, notion_enviado: new Date().toISOString() });
+      notionAsk = false;
+      toast('Acta enviada a Notion');
+    } catch (err) {
+      notionError = err.message;
+      if (pagina || /acceso|enlace/.test(err.message)) notionAsk = true;  // dejar cambiar la página
+    }
+    notionBusy = false;
+    paintNotion();
+  }
+
+  // Correo: lo envía n8n (flujo «Enviar acta por correo») con el resumen en el cuerpo y el Word adjunto
+  async function openMail() {
+    if (mailBusy) return;
+    if (!mailDraft) {
+      try { mailDraft = await api('/api/correo'); } catch (err) { mailDraft = { de: '', para: '' }; }
+    }
+    mailOpen = true;
+    mailError = '';
+    paintMail();
+  }
+
+  function paintMail() {
+    const parts = [];
+    if (mailError) parts.push(el('div', { class: 'acta-error' }, icon('info', 16), el('span', {}, mailError)));
+    if (mailBusy) parts.push(el('p', { class: 'notice' }, icon('mail', 16), el('span', {}, 'Enviando el correo…')));
+    else if (mailOpen) parts.push(mailForm());
+    else if (current.correo_enviado) {
+      parts.push(el('p', { class: 'muted small notion-sent' },
+        `Enviada por correo a ${current.correo_para.join(', ')}: ${fmtWhen(current.correo_enviado).toLowerCase()}.`));
+    }
+    mailSlot.replaceChildren(...parts);
+  }
+
+  function mailForm() {
+    const field = (key, attrs) => el('input', { class: 'field', value: mailDraft[key], autocomplete: 'email', ...attrs,
+      oninput: (ev) => { mailDraft[key] = ev.target.value; } });
+    const to = field('para', { id: 'correo-para', placeholder: 'ana@empresa.com, luis@empresa.com' });
+    const from = field('de', { id: 'correo-de', type: 'email', placeholder: 'tu.correo@gmail.com' });
+    setTimeout(() => (mailDraft.para ? from : to).focus(), 0);
+    return el('div', { class: 'card acta-form' },
+      el('div', {}, el('strong', {}, 'Enviar el acta por correo'),
+        el('p', { class: 'muted small', style: 'margin:4px 0 0' },
+          'El correo lleva el resumen, las decisiones y las tareas, y el acta completa en Word. ',
+          current.notion_url ? 'Incluye el enlace de Notion.' : 'Si antes la envías a Notion, incluirá también el enlace.')),
+      el('div', { class: 'acta-fields' },
+        el('label', { for: 'correo-para' }, 'Para ', el('span', { class: 'muted' }, '(separados por comas)'), to),
+        el('label', { for: 'correo-de' }, 'Tu correo ', el('span', { class: 'muted' }, '(el de la credencial de n8n)'), from)),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn', type: 'button', onclick: () => { mailOpen = false; mailError = ''; paintMail(); } }, 'Cancelar'),
+        el('button', { class: 'btn btn-primary', type: 'button', onclick: sendMail }, icon('mail', 16), 'Enviar')));
+  }
+
+  async function sendMail() {
+    mailBusy = true;
+    mailError = '';
+    paintMail();
+    try {
+      const { para } = await api(`/api/transcripciones/${id}/acta/correo`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...mailDraft, fecha: dayFmt.format(new Date(currentEntry.creado)) }),
+      });
+      Object.assign(current, { correo_enviado: new Date().toISOString(), correo_para: para });
+      mailOpen = false;
+      toast(`Acta enviada por correo a ${para.length === 1 ? para[0] : para.length + ' personas'}`);
+    } catch (err) { mailError = err.message; }
+    mailBusy = false;
+    paintMail();
+  }
+
+  async function copyActa(url) {
+    try {
+      const text = await (await fetch(url)).text();
+      await navigator.clipboard.writeText(text);
+      toast('Acta copiada al portapapeles');
+    } catch (err) { toast('No se pudo copiar el acta'); }
+  }
+
+  load();
+  return { name: 'acta' };
 }
 
 // --- Navegación -----------------------------------------------------------------
@@ -621,12 +940,18 @@ function route() {
   root.replaceChildren();
   window.scrollTo(0, 0);
   const hash = location.hash.replace(/^#\/?/, '');
-  const [name, id] = hash.split('/');
-  if (name === 't' && id) view = viewDetail(root, id);
+  const [name, id, sub] = hash.split('/');
+  if (name === 't' && id && sub === 'acta') view = viewActa(root, id);
+  else if (name === 't' && id && sub === 'crear-acta') {
+    // Abre el formulario del acta y deja la dirección normal (al recargar no vuelve a abrirse)
+    history.replaceState(null, '', `#/t/${id}`);
+    lastHash = location.hash;
+    view = viewDetail(root, id, true);
+  } else if (name === 't' && id) view = viewDetail(root, id);
   else if (name === 'historial') view = viewHistory(root);
   else view = viewTranscribe(root);
 
-  const tab = view.name === 'detalle' ? 'historial' : view.name;
+  const tab = view.name === 'detalle' || view.name === 'acta' ? 'historial' : view.name;
   document.querySelectorAll('.tab').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });

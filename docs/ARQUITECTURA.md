@@ -17,22 +17,22 @@ Cómo están conectadas las piezas, dónde se guarda cada cosa y por qué está 
  │  │  ┌──────────┐  guarda flujos,  ┌──────────────┐             │  │
  │  │  │ postgres │◄─ usuarios y ───┤     n8n      │◄── :5678    │  │
  │  │  │ (16)     │   ejecuciones    │   2.44.6     │             │  │
- │  │  └──────────┘                  └──────┬───────┘             │  │
- │  │                                       │ POST multipart      │  │
- │  │                                       │ http://whisper:9000 │  │
- │  │                                       ▼   /transcribe       │  │
- │  │                                ┌──────────────┐             │  │
- │  │                                │   whisper    │◄── :9000    │  │
- │  │                                │ FastAPI+base │             │  │
- │  │                                └──────────────┘             │  │
+ │  │  └──────────┘                  └──┬────────┬──┘             │  │
+ │  │           texto → acta (JSON)     │        │ POST multipart │  │
+ │  │       http://ollama:11434/api/chat│        │ /transcribe    │  │
+ │  │                                   ▼        ▼                │  │
+ │  │                        ┌──────────────┐ ┌──────────────┐    │  │
+ │  │             :11434 ───►│    ollama    │ │   whisper    │    │  │
+ │  │                        │ qwen3:4b     │ │ FastAPI+base │    │  │
+ │  │                        └──────────────┘ └──────────────┘    │  │
  │  │        /shared (n8n y whisper)                              │  │
  │  └────────────────┬────────────────────────────────────────────┘  │
  │                   │  carpeta montada                              │
- │  C:\Transcriptor\shared-data\  (audios\, transcripciones\)        │
+ │  C:\Transcriptor\shared-data\  (audios\, transcripciones\, actas\)│
  └───────────────────────────────────────────────────────────────────┘
 ```
 
-Los puertos `5678` y `9000` se publican **solo en `127.0.0.1`**: nadie de la red local puede usarlos.
+Los puertos `5678`, `9000` y `11434` se publican **solo en `127.0.0.1`**: nadie de la red local puede usarlos.
 
 ## Componentes
 
@@ -70,6 +70,18 @@ Modelo de voz a texto de OpenAI envuelto en una aplicación FastAPI que ofrece:
 | Whisper | commit `86098128c0b4f24f0e2aa2994de830614b474227` | Fijado para que todos instalen lo mismo |
 | python-docx | `1.1.2` | Exportación a Word |
 | Modelo | `base` (~140 MB) | Se descarga al primer arranque y se guarda en el volumen `whisper_storage` |
+
+### Ollama (`ollama/ollama:0.40.11`)
+Ejecuta el modelo de lenguaje que redacta las **actas de reunión** (flujo `acta-reunion.json`, ver [WORKFLOWS.md](WORKFLOWS.md#3-acta-de-reunión-transcripción--resumen-con-ia)). El modelo `qwen3:4b-instruct` (2,5 GB, cuantizado Q4_K_M) lo descarga `1-INSTALAR.bat` con `ollama pull` y se guarda en el volumen `ollama_storage`.
+
+| Variable | Valor | Para qué |
+|---|---|---|
+| `OLLAMA_KEEP_ALIVE` | `10m` | Mantiene el modelo en RAM 10 min tras un acta (la siguiente empieza antes) y después la libera |
+| `OLLAMA_FLASH_ATTENTION` + `OLLAMA_KV_CACHE_TYPE` | `1` + `q8_0` | Guarda la "memoria de contexto" en 8 bits: la mitad de RAM con transcripciones largas |
+
+Por qué este modelo: Qwen es uno de los propuestos en el planteamiento del proyecto, escribe bien en español y el de 4B es el mayor que cabe con holgura junto a Whisper en un portátil de 16 GB sin GPU. Ocupa unos 3,3–3,8 GB de RAM mientras trabaja. En un portátil de gama media sin GPU lee unos 13–22 *tokens*/s y escribe unos 4 *tokens*/s.
+
+La imagen pesa 8,4 GB porque incluye librerías para GPU (NVIDIA/AMD); no hay imagen oficial solo para CPU.
 
 ## API de Whisper
 
@@ -112,6 +124,8 @@ Detalles de `main.py`:
 | Volumen `transcriptor_postgres_storage` | Flujos, cuenta n8n, ejecuciones | `4-DESINSTALAR.bat` (`down -v`) |
 | Volumen `transcriptor_n8n_storage` | Configuración interna de n8n | `4-DESINSTALAR.bat` |
 | Volumen `transcriptor_whisper_storage` | Modelo descargado | `4-DESINSTALAR.bat` |
+| Volumen `transcriptor_ollama_storage` | Modelo de IA de las actas (2,5 GB) | `4-DESINSTALAR.bat` |
+| `shared-data\actas\` (carpeta normal) | Actas generadas (`.md`) | Nunca automáticamente |
 | `.env` | Claves aleatorias de esta instalación | `4-DESINSTALAR.bat` |
 
 Todos los contenedores tienen `restart: unless-stopped`: si Docker Desktop arranca con Windows, el transcriptor también (salvo que se haya parado con `3-PARAR.bat`).

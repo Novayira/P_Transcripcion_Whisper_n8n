@@ -270,6 +270,39 @@ a.item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)
 .status-card { display: flex; gap: 16px; align-items: center; margin-top: 18px; }
 .status-card .grow { flex: 1; }
 
+/* --- Actas de reunión ---------------------------------------------------- */
+.promo { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding: 14px 16px; }
+.promo .grow { flex: 1 1 260px; min-width: 0; }
+.chip.acta { background: var(--accent-soft); color: var(--accent); }
+.slot { display: contents; }
+.acta-status { display: flex; gap: 14px; align-items: flex-start; margin-top: 18px; color: var(--accent); }
+.acta-status .grow { flex: 1; min-width: 0; color: var(--text); }
+.acta-form { margin-top: 18px; display: flex; flex-direction: column; gap: 14px; }
+.acta-form .actions { justify-content: flex-end; }
+.acta-fields { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+.acta-fields label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 550; }
+.acta-fields .muted { font-weight: 400; font-size: 13px; }
+.acta-error {
+  display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 10px 14px;
+  border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: 14px;
+}
+.acta { margin-top: 18px; padding: 8px 24px; }
+.notion-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 550; }
+.notion-sent { margin: 14px 0 0; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.acta-section { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.acta-section:last-child { border-bottom: 0; }
+.acta-section h2 { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin: 0 0 8px; }
+.acta-section p { margin: 0; }
+.acta-section ul, .acta-section ol { margin: 0; padding-left: 22px; }
+.acta-section li + li { margin-top: 6px; }
+.acta-section ol strong { display: block; }
+.table-wrap { overflow-x: auto; }
+.tasks { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tasks th { text-align: left; font-size: 12px; color: var(--text-2); font-weight: 650; background: var(--surface-2); }
+.tasks th, .tasks td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tasks td:nth-child(n+2) { white-space: nowrap; }
+
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px;
@@ -286,6 +319,9 @@ a.item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)
   .item-icon { display: none; }
   .item-side { justify-content: space-between; }
   .seg { grid-template-columns: 48px 1fr; gap: 8px; }
+  .acta { padding: 4px 16px; }
+  .promo .item-icon { display: none; }
+  .acta-fields { grid-template-columns: 1fr; }
   h1 { font-size: 21px; }
 }
 
