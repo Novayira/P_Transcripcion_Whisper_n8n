@@ -172,6 +172,12 @@ y es gratis.
       del paso 2 (en Notion: Compartir -> Copiar enlace). Solo se pide
       la primera vez.
 
+   TODO EL EQUIPO EN LA MISMA TABLA: si tus compañeros pegan el enlace
+   de la misma página, todas las actas van a la misma tabla "Actas"
+   (no se crean tablas repetidas). Quien creó la integración puede
+   pasarles su secreto por privado y se saltan los pasos 1 y 2.
+   No cambiéis el nombre de la tabla "Actas".
+
  ENVIAR EL ACTA POR CORREO (opcional)
    Pulsa "Enviar por correo", escribe a quién (separados por comas) y
    tu correo, y pulsa "Enviar". Les llega el resumen y las tareas en el

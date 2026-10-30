@@ -154,9 +154,13 @@ Cambiar de modelo: `$ModeloIA` en `scripts/comun.ps1` (lo descarga el instalador
 ## 4. Enviar acta a Notion
 
 ```
-Recibir acta ─► Preparar página ─► ¿Ya existe la base ──sí──────────────────────────────────────► Crear página ─► Resultado ─► Responder al
-(Webhook)       de Notion (Code)    de datos? (IF)     ──no─► Crear base de ─► Revisar ─► ¿Se creó? ─► en Notion       (Code)       transcriptor
-                                                              datos Actas      (Code)     (IF) ──no──────────────────────────────────►
+Recibir acta ─► Preparar página ─► ¿Ya existe la base ──sí────────────────────────────────────────────────► Crear página ─► Resultado ─► Responder al
+(Webhook)       de Notion (Code)    de datos? (IF)     ──no─► Buscar tabla ─► ¿Hay una ─► ¿La encontró? ──sí──► en Notion       (Code)       transcriptor
+                                                              Actas (HTTP)    tabla?      (IF) ──no─► Crear base de ─► Revisar ─► ¿Se creó? ──sí──► Crear página
+                                                                                                      datos Actas      (Code)     (IF) ──no──► Responder
+
+Pedir miembros ─► Leer miembros de Notion ─► Lista de personas ─► Responder con los miembros
+(Webhook)         (HTTP)                     (Code)
 ```
 
 Se usa **después de revisar el acta**: el botón **Enviar a Notion** de la vista del acta (`#/t/<id>/acta`) llama a `POST /api/transcripciones/{id}/acta/notion` del transcriptor, que envía a este flujo el acta, la transcripción, la fecha, el nombre del audio, la página elegida y (si ya existe) el id de la base de datos. El flujo crea en Notion una página dentro de la tabla **«Actas»** y devuelve su enlace; el botón pasa a **Abrir en Notion**.
@@ -165,7 +169,8 @@ Se usa **después de revisar el acta**: el botón **Enviar a Notion** de la vist
 |---|---|---|
 | Recibir acta | `webhook` v2, `POST acta-notion`, responde con el nodo *Responder* | Solo accesible desde los contenedores y el propio equipo (puertos en `127.0.0.1`) |
 | Preparar página de Notion | `code` v2 | Convierte el acta en bloques de Notion: aviso de IA, resumen ejecutivo, temas (`heading_3` + párrafo), puntos clave y decisiones (viñetas), **tareas como casillas** (`to_do`, con responsable y fecha en gris) y la transcripción en un **título desplegable** en trozos de 2000 caracteres (límite de Notion; máx. 100 trozos ≈ 3 h). Propiedades: *Nombre*, *Fecha*, *Participantes*, *Tareas* (número), *Audio* |
-| ¿Ya existe la base de datos? | `if` v2.2 | `database_id` vacío → la crea |
+| ¿Ya existe la base de datos? | `if` v2.2 | `database_id` vacío → la busca en la página |
+| Buscar tabla Actas → ¿Hay una tabla Actas? → ¿La encontró? | `httpRequest` v4.2 (`GET https://api.notion.com/v1/blocks/{página}/children`) → `code` v2 → `if` v2.2 | Si la página ya tiene una tabla llamada exactamente **«Actas»** (creada desde otro PC), usa esa; si no, la crea. Solo mira los primeros 100 bloques de la página |
 | Crear base de datos Actas | `httpRequest` v4.2 | Solo la primera vez: `POST https://api.notion.com/v1/databases`, tabla *inline* «Actas» dentro de la página elegida |
 | Revisar base de datos / ¿Se creó? | `code` v2 / `if` v2.2 | Si Notion dio error, salta a *Responder* con el mensaje |
 | Crear página en Notion | `httpRequest` v4.2 | `POST https://api.notion.com/v1/pages` |
@@ -189,6 +194,8 @@ Detalles:
 3. **Credencial en n8n**: en http://localhost:5678 → *Create* → **Credential** → **Notion API**, pega el secreto y guarda. El secreto solo queda en n8n (cifrado con `N8N_ENCRYPTION_KEY`).
 4. Ejecuta **`1-INSTALAR.bat` otra vez**: busca la credencial y la conecta al flujo (no borra nada).
 5. En el transcriptor, abre un acta → **Enviar a Notion** y pega el enlace de la página (en Notion: *Compartir → Copiar enlace*). Solo se pide la primera vez.
+
+**Varios compañeros, una sola tabla:** cada PC tiene su propio transcriptor, pero todos pueden pegar el enlace de **la misma página** del equipo. El primero que envía un acta crea la tabla «Actas»; los demás la encuentran y escriben en ella (no se crean tablas repetidas). Basta con una integración: quien la creó puede pasar su secreto (`ntn_…`) a los compañeros por un canal privado, y cada uno lo pega en su credencial de n8n (pasos 3 a 5). Con ese secreto se puede leer y escribir en todo lo que tenga conectada la integración: conéctala solo a la página de actas. No cambies el nombre de la tabla «Actas»: se busca por ese nombre.
 
 ---
 

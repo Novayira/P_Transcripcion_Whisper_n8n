@@ -98,8 +98,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        660,
-        200
+        1320,
+        400
       ],
       "credentials": {
         "notionApi": {
@@ -117,8 +117,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
-        200
+        1540,
+        400
       ]
     },
     {
@@ -150,8 +150,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1100,
-        200
+        1760,
+        400
       ]
     },
     {
@@ -308,6 +308,91 @@
         660,
         500
       ]
+    },
+    {
+      "parameters": {
+        "url": "={{ `https://api.notion.com/v1/blocks/${$json.pagina_id}/children?page_size=100` }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e14",
+      "name": "Buscar tabla Actas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "CREDENCIAL_NOTION",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Several transcribers (one per teammate) can share the same Notion page: if it already has\n// a table \"Actas\" (created from another PC), use it instead of creating a second one.\n// Only the first 100 blocks of the page are checked. On error, go on: creating the table explains it.\nconst r = $json;\nconst tabla = r.statusCode < 300\n  ? (r.body.results || []).find((b) => b.type === 'child_database' && b.child_database?.title === 'Actas')\n  : null;\nreturn [{ json: { ...$('Preparar página de Notion').first().json, database_id: tabla ? tabla.id : '' } }];\n"
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e15",
+      "name": "¿Hay una tabla Actas?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c0ffee00-0000-4000-8000-000000000007",
+              "leftValue": "={{ !!$json.database_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e16",
+      "name": "¿La encontró?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        200
+      ]
     }
   ],
   "connections": {
@@ -344,7 +429,7 @@
         ],
         [
           {
-            "node": "Crear base de datos Actas",
+            "node": "Buscar tabla Actas",
             "type": "main",
             "index": 0
           }
@@ -440,6 +525,46 @@
         [
           {
             "node": "Responder con los miembros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar tabla Actas": {
+      "main": [
+        [
+          {
+            "node": "¿Hay una tabla Actas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay una tabla Actas?": {
+      "main": [
+        [
+          {
+            "node": "¿La encontró?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿La encontró?": {
+      "main": [
+        [
+          {
+            "node": "Crear página en Notion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Crear base de datos Actas",
             "type": "main",
             "index": 0
           }
