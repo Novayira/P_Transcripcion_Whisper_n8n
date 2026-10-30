@@ -34,6 +34,14 @@ Cómo están conectadas las piezas, dónde se guarda cada cosa y por qué está 
 
 Los puertos `5678`, `9000` y `11434` se publican **solo en `127.0.0.1`**: nadie de la red local puede usarlos.
 
+**Lo único que sale a Internet** (opcional, y solo al pulsar un botón en la vista del acta): la interfaz llama a un *webhook* de n8n y es **n8n** quien envía el acta a **Notion** (`api.notion.com`: página en la tabla «Actas», con @menciones para avisar a los compañeros) o **por correo** (servidor SMTP). Los secretos de Notion y del correo solo están en las credenciales de n8n, cifradas. Ver [WORKFLOWS.md](WORKFLOWS.md#4-enviar-acta-a-notion).
+
+```
+Interfaz (:9000) ─► whisper/main.py ─► n8n /webhook/acta-notion ─► api.notion.com
+                                    ├► n8n /webhook/notion-usuarios ─► api.notion.com (lista de miembros)
+                                    └► n8n /webhook/acta-correo ─► servidor SMTP
+```
+
 ## Componentes
 
 ### Postgres (`postgres:16-alpine`)
@@ -42,7 +50,7 @@ Base de datos de n8n: guarda los flujos, la cuenta de usuario, las credenciales 
 > n8n muestra el aviso `Postgres 16 is outside the supported range`. Es solo un aviso; funciona. En una instalación nueva se podría usar `postgres:17-alpine` (en una existente requiere migrar datos).
 
 ### n8n (`n8nio/n8n:2.44.6`)
-Herramienta de automatización con editor visual. Aquí aloja el **formulario web** y los dos **flujos** (ver [WORKFLOWS.md](WORKFLOWS.md)). Variables relevantes de `docker-compose.yml`:
+Herramienta de automatización con editor visual. Aquí aloja los **formularios web** (transcribir y acta) y los **cinco flujos**: transcribir, transcribir una carpeta, acta de reunión, enviar a Notion y enviar por correo (ver [WORKFLOWS.md](WORKFLOWS.md)). Variables relevantes de `docker-compose.yml`:
 
 | Variable | Valor | Para qué |
 |---|---|---|
@@ -126,6 +134,7 @@ Detalles de `main.py`:
 | Volumen `transcriptor_whisper_storage` | Modelo descargado | `4-DESINSTALAR.bat` |
 | Volumen `transcriptor_ollama_storage` | Modelo de IA de las actas (2,5 GB) | `4-DESINSTALAR.bat` |
 | `shared-data\actas\` (carpeta normal) | Actas generadas (`.md`) | Nunca automáticamente |
+| `shared-data\historial\notion.json` | Página de Notion elegida, id de la tabla «Actas» y a quién se avisó la última vez | Nunca automáticamente |
 | `.env` | Claves aleatorias de esta instalación | `4-DESINSTALAR.bat` |
 
 Todos los contenedores tienen `restart: unless-stopped`: si Docker Desktop arranca con Windows, el transcriptor también (salvo que se haya parado con `3-PARAR.bat`).
@@ -142,6 +151,8 @@ Todos los contenedores tienen `restart: unless-stopped`: si Docker Desktop arran
 | Interfaz sin recursos externos | No hay peticiones a Internet desde la página |
 | `N8N_RESTRICT_FILE_ACCESS_TO=/shared` | n8n solo puede leer/escribir en `shared-data` |
 | Telemetría de n8n desactivada | Privacidad |
+| Envío a Notion / correo solo con un botón | El acta sale del equipo únicamente cuando el usuario la ha revisado y decide enviarla |
+| Secretos de Notion y correo solo en n8n (`CREDENCIAL_NOTION` / `CREDENCIAL_CORREO` en los JSON) | No están en el repositorio, el ZIP ni la interfaz |
 
 Ni la interfaz ni el formulario **piden contraseña**; es aceptable porque solo son accesibles desde el propio equipo.
 

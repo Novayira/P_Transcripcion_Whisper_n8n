@@ -12,7 +12,7 @@ Se usa desde una página web local (`http://localhost:9000`):
 
 **Actas de reunión con IA** (`http://localhost:5678/form/acta`): sube el audio de una reunión y, además de transcribirlo, una IA local (**Qwen3 4B** en **Ollama**) redacta el acta: resumen ejecutivo, temas tratados, puntos clave, decisiones y tareas con responsable y fecha límite. También se puede crear el acta de **cualquier audio ya transcrito** con el botón **Crear acta** (en la transcripción o en el Historial). El acta queda junto a su transcripción: el botón **Ver acta** la muestra y permite descargarla en **Word** o `.md`. También se guarda en `shared-data\actas`. Tampoco sale nada del equipo.
 
-**Enviar a Notion** (opcional): una vez revisada, el acta se envía con un botón a una tabla **«Actas»** de Notion, con las tareas como casillas y la transcripción en un desplegable. Lo hace n8n con tu credencial de Notion; solo en este caso el acta sale del equipo. Cómo conectarlo: [WORKFLOWS.md](docs/WORKFLOWS.md#4-enviar-acta-a-notion) o `LEEME PRIMERO.txt`.
+**Enviar a Notion** (opcional): una vez revisada, el acta se envía con un botón a una tabla **«Actas»** de Notion, con las tareas como casillas y la transcripción en un desplegable. Al enviarla eliges **a qué compañeros avisar**: se les menciona (@nombre) al principio del acta y Notion les envía una notificación. Si cada compañero conecta su transcriptor a la **misma página**, todas las actas del equipo van a la misma tabla. Lo hace n8n con tu credencial de Notion; solo en este caso el acta sale del equipo. Cómo conectarlo: [WORKFLOWS.md](docs/WORKFLOWS.md#4-enviar-acta-a-notion) o `LEEME PRIMERO.txt`.
 
 **Enviar por correo** (opcional): otro botón manda el acta a quien indiques, con el resumen y las tareas en el cuerpo del correo y el acta completa en Word adjunta (y el enlace de Notion si ya se envió). Lo envía n8n con tu cuenta de correo (p. ej. Gmail con una contraseña de aplicación): [WORKFLOWS.md](docs/WORKFLOWS.md#5-enviar-acta-por-correo).
 
@@ -23,7 +23,7 @@ Navegador ──► Interfaz web + API (FastAPI) ──► cola ──► Whispe
                     ▲
 n8n (formulario / carpeta) ─── POST /transcribe ┘
 n8n (formulario de actas) ──── POST /transcribe ┘ ──► texto ──► Ollama (Qwen3 4B) ──► acta .md
-Ver acta ─► «Enviar a Notion» ─► n8n (webhook) ─► Notion (tabla «Actas»)
+Ver acta ─► «Enviar a Notion» ─► n8n (webhook) ─► Notion (tabla «Actas» + @menciones = aviso)
          └► «Enviar por correo» ─► n8n (webhook) ─► correo con el Word adjunto
 ```
 

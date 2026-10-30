@@ -173,13 +173,26 @@ Prueba del correo (28/10/2026) con un servidor de correo de pruebas local (Mailp
 
 Pruebas de Notion (28/10/2026): 3 actas enviadas (una de 7 min 39 s); la primera creó la tabla y la página en ~3 s, las siguientes ~1 s. Comprobados los mensajes de error: enlace que no es de Notion y página sin la integración conectada (no se pierde la página ya configurada).
 
+**Aviso al equipo con menciones en Notion (30/10/2026).** El correo con Gmail se quedó atascado: con una cuenta de Google Workspace no se puede crear contraseña de aplicación (SMTP daba `535 BadCredentials`). Se valoró guardar las actas en una carpeta compartida de Google Drive, pero Drive no avisa cuando alguien añade un archivo y habría que configurar un proyecto de Google Cloud. Como el equipo ya trabaja en Notion, el aviso se hace **dentro de Notion**:
+
+- Al pulsar **Enviar a Notion** sale **«¿A quién avisamos?»** con los miembros del espacio (rama `notion-usuarios` del flujo, `GET /v1/users`). Las personas marcadas se **mencionan** en un recuadro 📣 al principio de la página y Notion les notifica. Se recuerdan para la próxima vez.
+- Sigue habiendo revisión antes de avisar (el aviso sale con el mismo botón que guarda el acta), y no hace falta configurar correo.
+- **Varios PCs, una tabla**: cada compañero tiene su propio transcriptor, que solo recordaba *su* tabla. Si todos usaban la misma página, cada uno habría creado otra tabla «Actas». Ahora, antes de crearla, el flujo busca en la página una tabla llamada «Actas» y la reutiliza.
+
+| Problema | Causa | Solución |
+|---|---|---|
+| La lista de miembros solo devolvía al dueño | La API de Notion no lista a los **invitados**, solo a los miembros del espacio | Documentado: los compañeros deben ser miembros del espacio |
+| Justo tras reiniciar n8n, el transcriptor decía «el flujo no está activo» | Los *webhooks* tardan unos segundos en registrarse | Esperar y reintentar; comprobado `activeVersionId` en Postgres |
+
+Pruebas (30/10/2026): la mención llega a la bandeja de entrada de Notion; sin `database_id` guardado, el acta entró en la tabla «Actas» existente (no se creó otra) y el transcriptor recuperó su id.
+
 ## 12. Pendiente / ideas
 
 - Actas de reuniones largas (más de ~1 h 15 min): resumir por trozos. Medir el tiempo con una reunión real de 1 hora.
-- Probar el correo con una cuenta real de Gmail (contraseña de aplicación).
+- Probar el correo con una cuenta real de Gmail (contraseña de aplicación). Ya no es necesario para avisar al equipo (se hace con menciones en Notion).
 - Slack y Google Docs como alternativas (opcional).
 - Subir el *timeout* de 30 min de los flujos de n8n para reuniones de más de 2 h (la interfaz web no tiene ese límite).
-- Publicar en GitHub (código) con el ZIP como *Release*. Antes: confirmar la licencia del repositorio original.
+- Confirmar la licencia del repositorio original (su README dice MIT, pero no tiene archivo `LICENSE`).
 
 ---
 
