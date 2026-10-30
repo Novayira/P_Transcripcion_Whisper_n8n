@@ -171,8 +171,11 @@ Se usa **después de revisar el acta**: el botón **Enviar a Notion** de la vist
 | Crear página en Notion | `httpRequest` v4.2 | `POST https://api.notion.com/v1/pages` |
 | Resultado | `code` v2 | `{ ok, url, database_id }` o `{ ok: false, codigo, error }` con el error explicado en español |
 | Responder al transcriptor | `respondToWebhook` v1.1 | Devuelve ese JSON |
+| Pedir miembros → Leer miembros de Notion → Lista de personas → Responder con los miembros | `webhook` (`POST notion-usuarios`) → `httpRequest` (`GET https://api.notion.com/v1/users`) → `code` → `respondToWebhook` | Rama aparte del mismo flujo: devuelve `{ ok, personas: [{ id, nombre }] }` (solo personas, sin integraciones; máx. 100; los invitados no salen en la API). La usa el formulario **¿A quién avisamos?** |
 
 Detalles:
+
+- **Aviso a los compañeros:** si el transcriptor envía `avisar: [{ id, nombre }]`, *Preparar página* pone al principio un *callout* 📣 «Nueva acta para revisar: @A, @B» con **menciones** de usuario. Notion avisa a las personas mencionadas (bandeja de entrada y, según su configuración, correo). Si la lista de miembros da `restricted_resource`, en la integración hay que activar *Capacidades → Leer la información de los usuarios*.
 
 - Los dos nodos HTTP usan la credencial **Notion API** de n8n (*Predefined credential type*), con la cabecera `Notion-Version: 2022-06-28`, y tienen activado *Never error* + *Full response*: así los errores de Notion no rompen el flujo, sino que se explican al usuario (*integración sin acceso a la página*, *secreto incorrecto*, *sin permiso para insertar contenido*…).
 - En el JSON del repositorio la credencial es `CREDENCIAL_NOTION`. `1-INSTALAR.bat` busca una credencial de tipo `notionApi` (`n8n export:credentials`) y pone su id antes de importar. Sin credencial, el flujo falla y el transcriptor pide crearla.

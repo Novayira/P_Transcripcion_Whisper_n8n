@@ -25,7 +25,7 @@ from docx.shared import Pt, RGBColor
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MODEL_NAME = "base"
 SAMPLE_RATE = 16000
@@ -768,8 +768,14 @@ def export_acta(entry_id: str, formato: Literal["md", "docx"] = Query("docx")):
 notion_lock = threading.Lock()
 
 
+class NotionPerson(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-fA-F-]{32,36}$")
+    nombre: str = Field(max_length=200)
+
+
 class NotionRequest(BaseModel):
     pagina: str = ""
+    avisar: List[NotionPerson] = Field(default=[], max_length=30)  # mentioned in the page → Notion notifies them
 
 
 def read_config(path):
@@ -796,6 +802,7 @@ def notion_page_id(link):
 
 N8N_FLOWS = {  # webhook → (name of the workflow, credential it needs)
     "acta-notion": ("Enviar acta a Notion", "«Notion API»"),
+    "notion-usuarios": ("Enviar acta a Notion", "«Notion API»"),
     "acta-correo": ("Enviar acta por correo", "de correo «SMTP»"),
 }
 
@@ -819,7 +826,17 @@ def call_n8n(webhook, payload):
 
 @app.get("/api/notion")
 def notion_status():
-    return {"configurado": bool(notion_config().get("pagina_id"))}
+    config = notion_config()
+    return {"configurado": bool(config.get("pagina_id")), "avisar": config.get("avisar", [])}
+
+
+@app.get("/api/notion/usuarios")
+def notion_users():
+    """Members of the Notion workspace, to choose whom to notify (mention) when sending the minutes."""
+    result = call_n8n("notion-usuarios", {})
+    if not result.get("ok"):
+        raise HTTPException(502, result.get("error") or "No se pudo leer la lista de miembros de Notion")
+    return {"personas": result["personas"]}
 
 
 @app.post("/api/transcripciones/{entry_id}/acta/notion")
@@ -840,7 +857,8 @@ def send_to_notion(entry_id: str, request: NotionRequest):
 
         payload = {"pagina_id": config["pagina_id"], "database_id": config.get("database_id", ""),
                    "fecha": entry["creado"], "audio": entry["archivo_original"],
-                   "transcripcion": plain_text(entry), "acta": Acta.model_validate(acta).model_dump()}
+                   "transcripcion": plain_text(entry), "acta": Acta.model_validate(acta).model_dump(),
+                   "avisar": [p.model_dump() for p in request.avisar]}
         result = call_n8n("acta-notion", payload)
         if not result.get("ok") and result.get("codigo") == "object_not_found" and payload["database_id"]:
             payload["database_id"] = ""  # the "Actas" database was deleted in Notion: create it again
@@ -848,13 +866,15 @@ def send_to_notion(entry_id: str, request: NotionRequest):
         if not result.get("ok"):
             raise HTTPException(502, result.get("error") or "Notion no ha creado la página")
         config["database_id"] = result["database_id"]
+        config["avisar"] = [p.id for p in request.avisar]  # same people ticked next time
         write_json(NOTION_CONFIG, config)
 
+    avisados = [p.nombre for p in request.avisar]
     with store_lock:
         acta = load_acta(entry_id)
-        acta.update(notion_url=result["url"], notion_enviado=now_iso())
+        acta.update(notion_url=result["url"], notion_enviado=now_iso(), notion_avisados=avisados)
         write_json(os.path.join(entry_dir(entry_id), "acta.json"), acta)
-    return {"url": result["url"]}
+    return {"url": result["url"], "avisados": avisados}
 
 
 class MailRequest(BaseModel):

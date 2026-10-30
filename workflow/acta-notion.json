@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Turns the minutes sent by the transcriber (button \"Enviar a Notion\") into a Notion page\nconst d = $json.body;\nconst acta = d.acta;\nconst corta = (s, max = 2000) => String(s ?? '').slice(0, max);   // Notion: 2000 characters per text\nconst texto = (s, color) => [{ type: 'text', text: { content: corta(s) }, ...(color ? { annotations: { color } } : {}) }];\nconst bloque = (type, s, extra = {}) => ({ object: 'block', type, [type]: { rich_text: texto(s), ...extra } });\nconst vinetas = (valores, vacio) => (valores.length ? valores : [vacio]).map((v) => bloque('bulleted_list_item', v));\n\nconst hijos = [\n  bloque('callout', 'Acta generada automáticamente con Whisper + Ollama a partir de la transcripción de la reunión.',\n         { icon: { type: 'emoji', emoji: '🤖' }, color: 'gray_background' }),\n  bloque('heading_2', 'Resumen ejecutivo'),\n  bloque('paragraph', acta.resumen_ejecutivo),\n  bloque('heading_2', 'Temas tratados'),\n];\nacta.bloques.forEach((b, i) => hijos.push(bloque('heading_3', `${i + 1}. ${b.tema}`), bloque('paragraph', b.resumen)));\nhijos.push(bloque('heading_2', 'Puntos clave'), ...vinetas(acta.puntos_clave, 'Ninguno'));\nhijos.push(bloque('heading_2', 'Decisiones'), ...vinetas(acta.decisiones, 'No se tomaron decisiones explícitas'));\nhijos.push(bloque('heading_2', 'Tareas pendientes'));\nif (acta.tareas.length) {\n  // Checkboxes, so the team can tick them off in Notion\n  for (const t of acta.tareas) {\n    hijos.push({ object: 'block', type: 'to_do', to_do: { checked: false, rich_text: [\n      ...texto(t.tarea), ...texto(`  ·  ${t.responsable}  ·  ${t.fecha_limite}`, 'gray') ] } });\n  }\n} else {\n  hijos.push(bloque('bulleted_list_item', 'No hay tareas pendientes'));\n}\n\n// Full transcription inside a collapsible heading, in pieces of up to 2000 characters (max. 100 pieces)\nconst trozos = [];\nlet resto = (d.transcripcion || '').trim();\nwhile (resto && trozos.length < 100) {\n  let corte = resto.length <= 2000 ? resto.length : resto.lastIndexOf(' ', 2000);\n  if (corte <= 0) corte = 2000;\n  trozos.push(resto.slice(0, corte));\n  resto = resto.slice(corte).trim();\n}\nif (resto) trozos[99] = 'Transcripción recortada: la completa está en el transcriptor (http://localhost:9000).';\nhijos.push(bloque('heading_2', 'Transcripción completa', {\n  is_toggleable: true,\n  children: (trozos.length ? trozos : ['(sin texto)']).map((t) => bloque('paragraph', t)),\n}));\n\nconst pagina = {\n  icon: { type: 'emoji', emoji: '📝' },\n  properties: {\n    Nombre: { title: texto(acta.titulo) },\n    Fecha: { date: { start: d.fecha } },\n    Participantes: { rich_text: texto(acta.participantes.join(', ') || 'No identificados') },\n    Tareas: { number: acta.tareas.length },\n    Audio: { rich_text: texto(d.audio) },\n  },\n  children: hijos,\n};\nreturn [{ json: { pagina_id: d.pagina_id, database_id: d.database_id || '', pagina } }];\n"
+        "jsCode": "// Turns the minutes sent by the transcriber (button \"Enviar a Notion\") into a Notion page\nconst d = $json.body;\nconst acta = d.acta;\nconst corta = (s, max = 2000) => String(s ?? '').slice(0, max);   // Notion: 2000 characters per text\nconst texto = (s, color) => [{ type: 'text', text: { content: corta(s) }, ...(color ? { annotations: { color } } : {}) }];\nconst bloque = (type, s, extra = {}) => ({ object: 'block', type, [type]: { rich_text: texto(s), ...extra } });\nconst vinetas = (valores, vacio) => (valores.length ? valores : [vacio]).map((v) => bloque('bulleted_list_item', v));\n\nconst hijos = [\n  bloque('callout', 'Acta generada automáticamente con Whisper + Ollama a partir de la transcripción de la reunión.',\n         { icon: { type: 'emoji', emoji: '🤖' }, color: 'gray_background' }),\n  bloque('heading_2', 'Resumen ejecutivo'),\n  bloque('paragraph', acta.resumen_ejecutivo),\n  bloque('heading_2', 'Temas tratados'),\n];\nacta.bloques.forEach((b, i) => hijos.push(bloque('heading_3', `${i + 1}. ${b.tema}`), bloque('paragraph', b.resumen)));\nhijos.push(bloque('heading_2', 'Puntos clave'), ...vinetas(acta.puntos_clave, 'Ninguno'));\nhijos.push(bloque('heading_2', 'Decisiones'), ...vinetas(acta.decisiones, 'No se tomaron decisiones explícitas'));\nhijos.push(bloque('heading_2', 'Tareas pendientes'));\nif (acta.tareas.length) {\n  // Checkboxes, so the team can tick them off in Notion\n  for (const t of acta.tareas) {\n    hijos.push({ object: 'block', type: 'to_do', to_do: { checked: false, rich_text: [\n      ...texto(t.tarea), ...texto(`  ·  ${t.responsable}  ·  ${t.fecha_limite}`, 'gray') ] } });\n  }\n} else {\n  hijos.push(bloque('bulleted_list_item', 'No hay tareas pendientes'));\n}\n\n// People to notify: a mention (@name) sends them a Notion notification\nconst avisar = (d.avisar || []).slice(0, 30);\nif (avisar.length) {\n  const menciones = avisar.flatMap((p, i) => [...(i ? texto(', ') : []), { type: 'mention', mention: { type: 'user', user: { id: p.id } } }]);\n  hijos.unshift({ object: 'block', type: 'callout', callout: { rich_text: [...texto('Nueva acta para revisar: '), ...menciones],\n    icon: { type: 'emoji', emoji: '📣' }, color: 'blue_background' } });\n}\n\n// Full transcription inside a collapsible heading, in pieces of up to 2000 characters (max. 100 pieces)\nconst trozos = [];\nlet resto = (d.transcripcion || '').trim();\nwhile (resto && trozos.length < 100) {\n  let corte = resto.length <= 2000 ? resto.length : resto.lastIndexOf(' ', 2000);\n  if (corte <= 0) corte = 2000;\n  trozos.push(resto.slice(0, corte));\n  resto = resto.slice(corte).trim();\n}\nif (resto) trozos[99] = 'Transcripción recortada: la completa está en el transcriptor (http://localhost:9000).';\nhijos.push(bloque('heading_2', 'Transcripción completa', {\n  is_toggleable: true,\n  children: (trozos.length ? trozos : ['(sin texto)']).map((t) => bloque('paragraph', t)),\n}));\n\nconst pagina = {\n  icon: { type: 'emoji', emoji: '📝' },\n  properties: {\n    Nombre: { title: texto(acta.titulo) },\n    Fecha: { date: { start: d.fecha } },\n    Participantes: { rich_text: texto(acta.participantes.join(', ') || 'No identificados') },\n    Tareas: { number: acta.tareas.length },\n    Audio: { rich_text: texto(d.audio) },\n  },\n  children: hijos,\n};\nreturn [{ json: { pagina_id: d.pagina_id, database_id: d.database_id || '', pagina } }];\n"
       },
       "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e02",
       "name": "Preparar página de Notion",
@@ -224,6 +224,90 @@
         1760,
         0
       ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "notion-usuarios",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e10",
+      "name": "Pedir miembros",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4efe"
+    },
+    {
+      "parameters": {
+        "url": "https://api.notion.com/v1/users?page_size=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e11",
+      "name": "Leer miembros de Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        500
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "CREDENCIAL_NOTION",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const explicar = (r) => {\n  const codigo = r.body?.code || '';\n  const mensajes = {\n    unauthorized: 'n8n no puede entrar en Notion: revisa el secreto de la credencial de Notion en n8n (http://localhost:5678).',\n    restricted_resource: 'La integración de Notion no puede ver a los miembros. En notion.so/profile/integrations → tu integración → Capacidades, activa «Leer la información de los usuarios».',\n    rate_limited: 'Notion está recibiendo demasiadas peticiones. Prueba otra vez en un minuto.',\n  };\n  return { ok: false, codigo, error: mensajes[codigo] || `Notion respondió con un error (${r.statusCode}): ${r.body?.message || r.statusMessage || 'sin detalles'}` };\n};\n// Only people (not integrations/bots), sorted by name\nconst r = $json;\nif (r.statusCode >= 300) return [{ json: explicar(r) }];\nconst personas = (r.body.results || []).filter((u) => u.type === 'person')\n  .map((u) => ({ id: u.id, nombre: u.name || u.person?.email || 'Sin nombre' }))\n  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));\nreturn [{ json: { ok: true, personas } }];\n"
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e12",
+      "name": "Lista de personas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "5d1e7a2c-4b3f-4c6d-9e8f-0a1b2c3d4e13",
+      "name": "Responder con los miembros",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        500
+      ]
     }
   ],
   "connections": {
@@ -323,6 +407,39 @@
         [
           {
             "node": "Responder al transcriptor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir miembros": {
+      "main": [
+        [
+          {
+            "node": "Leer miembros de Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer miembros de Notion": {
+      "main": [
+        [
+          {
+            "node": "Lista de personas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lista de personas": {
+      "main": [
+        [
+          {
+            "node": "Responder con los miembros",
             "type": "main",
             "index": 0
           }

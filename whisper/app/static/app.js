@@ -713,9 +713,14 @@ function viewActa(root, id) {
   const body = el('div', {}, el('p', { class: 'empty' }, 'Cargando…'));
   root.append(body);
   let current = null;        // acta mostrada
-  let notionAsk = false;     // pedir el enlace de la página (solo la primera vez o si falla el acceso)
+  let notionAsk = false;     // formulario abierto: a quién avisar (+ el enlace de la página, si hace falta)
+  let notionNeedsLink = false; // pedir el enlace (solo la primera vez o si falla el acceso)
+  let notionLinkDraft = '';
   let notionBusy = false;
   let notionError = '';
+  let notionPeople = null;   // miembros del espacio de Notion (null = cargando)
+  let notionPeopleError = '';
+  let notionChosen = new Set(); // ids de las personas marcadas (empieza con las de la última vez)
   const notionBtnSlot = el('span', { class: 'slot' });
   const notionSlot = el('div', { class: 'slot' });
   let currentEntry = null;
@@ -799,23 +804,47 @@ function viewActa(root, id) {
     if (notionBusy) parts.push(el('p', { class: 'notice' }, icon('notion', 16), el('span', {}, 'Enviando el acta a Notion…')));
     else if (notionAsk) parts.push(notionForm());
     else if (current.notion_url) {
-      parts.push(el('p', { class: 'muted small notion-sent' }, `Enviada a Notion: ${fmtWhen(current.notion_enviado).toLowerCase()}. `,
-        el('button', { class: 'link-btn', type: 'button', title: 'Crea otra página en Notion con esta acta', onclick: () => sendNotion() }, 'Enviar otra copia')));
+      const avisados = current.notion_avisados || [];
+      parts.push(el('p', { class: 'muted small notion-sent' }, `Enviada a Notion: ${fmtWhen(current.notion_enviado).toLowerCase()}`,
+        avisados.length ? `, con aviso a ${avisados.join(', ')}. ` : '. ',
+        el('button', { class: 'link-btn', type: 'button', title: 'Crea otra página en Notion con esta acta', onclick: startNotion }, 'Enviar otra copia')));
     }
     notionSlot.replaceChildren(...parts);
   }
 
+  // Avisar: las personas marcadas se mencionan (@nombre) al principio de la página y Notion les envía una notificación
   function notionForm() {
-    const link = el('input', { class: 'field', id: 'notion-pagina', placeholder: 'https://www.notion.so/…', autocomplete: 'off',
-      onkeydown: (ev) => { if (ev.key === 'Enter') submit(); } });
-    const submit = () => (link.value.trim() ? sendNotion(link.value) : link.focus());
-    setTimeout(() => link.focus(), 0);
+    const link = notionNeedsLink ? el('input', { class: 'field', id: 'notion-pagina', placeholder: 'https://www.notion.so/…', autocomplete: 'off',
+      value: notionLinkDraft, oninput: (ev) => { notionLinkDraft = ev.target.value; },
+      onkeydown: (ev) => { if (ev.key === 'Enter') submit(); } }) : null;
+    const submit = () => {
+      if (link && !link.value.trim()) return link.focus();
+      const avisar = (notionPeople || []).filter((p) => notionChosen.has(p.id));
+      sendNotion(link ? link.value : '', avisar);
+    };
+    if (link && !notionLinkDraft) setTimeout(() => link.focus(), 0);
+
+    let people;
+    if (notionPeopleError) people = el('p', { class: 'muted small', style: 'margin:0' }, notionPeopleError, ' Puedes enviarla igualmente, sin aviso.');
+    else if (!notionPeople) people = el('p', { class: 'muted small', style: 'margin:0' }, 'Cargando los miembros de Notion…');
+    else if (!notionPeople.length) people = el('p', { class: 'muted small', style: 'margin:0' }, 'No hay más miembros en tu espacio de Notion.');
+    else {
+      people = el('div', { class: 'people' }, notionPeople.map((p) => el('label', { class: 'person' },
+        el('input', { type: 'checkbox', checked: notionChosen.has(p.id),
+          onchange: (ev) => { if (ev.target.checked) notionChosen.add(p.id); else notionChosen.delete(p.id); } }),
+        el('span', {}, p.nombre))));
+    }
+
     return el('div', { class: 'card acta-form' },
-      el('div', {}, el('strong', {}, '¿En qué página de Notion se guardan las actas?'),
+      link ? el('div', {}, el('strong', {}, '¿En qué página de Notion se guardan las actas?'),
         el('p', { class: 'muted small', style: 'margin:4px 0 0' },
           'Pega el enlace de la página (en Notion: Compartir → Copiar enlace). La página tiene que tener conectada tu integración (··· → Conexiones). ',
-          'Solo se pide la primera vez: dentro se crea una tabla «Actas» con todas las que envíes.')),
-      el('label', { class: 'notion-field', for: 'notion-pagina' }, 'Enlace de la página', link),
+          'Solo se pide la primera vez: dentro se crea una tabla «Actas» con todas las que envíes.')) : null,
+      link ? el('label', { class: 'notion-field', for: 'notion-pagina' }, 'Enlace de la página', link) : null,
+      el('div', {}, el('strong', {}, '¿A quién avisamos?'),
+        el('p', { class: 'muted small', style: 'margin:4px 0 0' },
+          'Se les menciona en el acta y Notion les envía una notificación. Tienen que tener acceso a la página.')),
+      people,
       el('div', { class: 'actions' },
         el('button', { class: 'btn', type: 'button', onclick: () => { notionAsk = false; notionError = ''; paintNotion(); } }, 'Cancelar'),
         el('button', { class: 'btn btn-primary', type: 'button', onclick: submit }, icon('notion', 16), 'Enviar a Notion')));
@@ -823,25 +852,37 @@ function viewActa(root, id) {
 
   async function startNotion() {
     notionError = '';
-    try { notionAsk = !(await api('/api/notion')).configurado; } catch (err) { notionAsk = false; }
-    if (notionAsk) paintNotion();
-    else sendNotion();
+    try {
+      const config = await api('/api/notion');
+      notionNeedsLink = !config.configurado;
+      if (!notionAsk) notionChosen = new Set(config.avisar);
+    } catch (err) { notionNeedsLink = false; }
+    notionAsk = true;
+    paintNotion();
+    loadPeople();
   }
 
-  async function sendNotion(pagina = '') {
+  async function loadPeople() {
+    if (notionPeople) return;
+    notionPeopleError = '';
+    try { notionPeople = (await api('/api/notion/usuarios')).personas; } catch (err) { notionPeopleError = err.message; }
+    if (notionAsk && !notionBusy) paintNotion();
+  }
+
+  async function sendNotion(pagina, avisar) {
     notionBusy = true;
     notionError = '';
     paintNotion();
     try {
-      const { url } = await api(`/api/transcripciones/${id}/acta/notion`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pagina }),
+      const { url, avisados } = await api(`/api/transcripciones/${id}/acta/notion`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pagina, avisar }),
       });
-      Object.assign(current, { notion_url: url, notion_enviado: new Date().toISOString() });
+      Object.assign(current, { notion_url: url, notion_enviado: new Date().toISOString(), notion_avisados: avisados });
       notionAsk = false;
-      toast('Acta enviada a Notion');
+      toast(avisados.length ? `Acta enviada a Notion con aviso a ${avisados.length === 1 ? avisados[0] : avisados.length + ' personas'}` : 'Acta enviada a Notion');
     } catch (err) {
       notionError = err.message;
-      if (pagina || /acceso|enlace/.test(err.message)) notionAsk = true;  // dejar cambiar la página
+      if (pagina || /acceso|enlace/.test(err.message)) notionNeedsLink = true;  // dejar cambiar la página
     }
     notionBusy = false;
     paintNotion();

@@ -150,6 +150,10 @@ y es gratis.
    Cuando hayas revisado el acta, pulsa "Enviar a Notion" (arriba,
    junto a "Descargar Word"). Se crea una página en la tabla "Actas"
    de tu Notion y el botón cambia a "Abrir en Notion".
+   Antes de enviarla puedes marcar a qué compañeros avisar: se les
+   menciona (@nombre) al principio del acta y Notion les envía una
+   notificación. Solo salen los miembros de tu espacio de Notion, y
+   tienen que tener acceso a la página de las actas.
    OJO: al enviarla, el acta sale del portátil (va a Notion).
 
    Para que funcione hay que conectarlo UNA VEZ:
