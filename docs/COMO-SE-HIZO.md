@@ -186,11 +186,116 @@ Pruebas de Notion (28/10/2026): 3 actas enviadas (una de 7 min 39 s); la primera
 
 Pruebas (30/10/2026): la mención llega a la bandeja de entrada de Notion; sin `database_id` guardado, el acta entró en la tabla «Actas» existente (no se creó otra) y el transcriptor recuperó su id.
 
-## 12. Pendiente / ideas
+## 12. Transcripción más rápida con faster-whisper
 
-- Actas de reuniones largas (más de ~1 h 15 min): resumir por trozos. Medir el tiempo con una reunión real de 1 hora.
+Se decidió **mantener la privacidad** (nada de servicios de IA en la nube como Groq o Gemini) y acelerar la transcripción en local cambiando openai-whisper por **faster-whisper** (mismos modelos, CTranslate2, pesos de 8 bits).
+
+Medido con un audio de reunión de 3 min 24 s en el portátil del proyecto (Intel Core i5-8265U, 4 núcleos / 8 hilos):
+
+| Configuración | Tiempo |
+|---|---|
+| openai-whisper `base` (antes) | 36,8 s |
+| faster-whisper `base`, 8 hilos, búsqueda `beam=5` (valores por defecto) | 104,7 s |
+| faster-whisper `base`, 8 hilos, `beam=1` | 33,7 s |
+| **faster-whisper `base`, 4 hilos, `beam=1`** (elegida) | **14,3 s** (13,5 s en la prueba final) |
+| faster-whisper `base`, 4 hilos, `beam=5` | 29,1 s |
+| faster-whisper `small`, 4 hilos, `beam=1` | 42,7 s |
+| `float32` en lugar de `int8` (4 hilos) | 42,8 s |
+
+| Problema | Causa | Solución |
+|---|---|---|
+| Con los valores por defecto era **más lento** que antes | faster-whisper busca 5 alternativas (`beam_size=5`) y openai-whisper solo una; además, usar los 8 hilos (4 son virtuales) ralentiza mucho los cálculos de 8 bits | `beam_size=1` y un hilo por núcleo real (`physical_cores()`, leyendo `/proc/cpuinfo`) |
+
+El texto apenas cambia (diferencias como «aprobar» → «a probar»). El filtro de silencios no empeora el resultado y ahorra tiempo en reuniones con pausas. La imagen bajó de 4,9 GB a 0,9 GB al no necesitar PyTorch.
+
+## 13. Transcripción en directo de las llamadas
+
+Se descartaron el reconocimiento de voz del navegador (en Chrome envía el audio a Google) y ejecutar Whisper dentro del navegador (lento en móviles y portátiles modestos). Cada navegador corta **su propio micrófono** en frases y las envía al servidor, que las transcribe con el mismo faster-whisper y reparte el texto con el nombre de quien habla. Así no hace falta distinguir voces, y el audio llega sin eco.
+
+Probado con tres navegadores (dos con un audio de voz como micrófono y un tercero ajeno a la llamada), en el mismo portátil de 4 núcleos:
+
+| Situación | Retraso desde el final de la frase |
+|---|---|
+| Solo la llamada | 1 a 3 s |
+| Llamada mientras se transcribe un audio de 3 min 24 s (con prioridad para la llamada) | 3 a 8 s |
+| Lo mismo, sin prioridad | 20 a 40 s |
+
+Problemas encontrados:
+
+| Problema | Solución |
+|---|---|
+| Algunas frases tardaban 20 s en transcribirse | Con poca confianza, Whisper repite la frase hasta 5 veces con otros ajustes. En directo se hace una sola pasada (`temperature=0`), con tope de tokens según la duración, y se descarta lo dudoso |
+| Faltaban mayúsculas y puntos en la primera frase de cada persona | Antes de su primera frase, Whisper recibe como contexto una frase de ejemplo con puntuación; después, la frase anterior de esa persona |
+| Se perdía el principio de la primera palabra («Necesito» → «Un sitio») | Se envían también los 500 ms anteriores a detectar la voz |
+| Con `num_workers=2` (para que las frases no esperaran al archivo), todo iba el doble de lento (46 s frente a 19–22 s) | Un solo worker; el archivo se pausa entre fragmentos mientras hay frases esperando |
+| El contenedor está en hora UTC y el nombre «Llamada con … 13.51» salía con una hora menos | El navegador envía su zona horaria al abrir la transcripción |
+
+## 14. Mejoras para sacar más partido: voces, grabación, compartir, app instalable
+
+Objetivo: aprovechar mejor lo que ya hace la app, sin servicios externos. HTTPS y el acceso desde fuera los prepara otra persona; la app ya funciona con ellos (avisos, instalación y micrófono lo necesitan).
+
+| Mejora | Cómo |
+|---|---|
+| Distinguir quién habla | `voces.py` con **sherpa-onnx** (segmentación pyannote 3.0 + *embeddings* 3D-Speaker). Las palabras de Whisper se asignan a la voz que suena en ese momento. Botón **Nombres** para ponerles nombre |
+| Grabar una reunión | `grabar.js` (`MediaRecorder`) + `directo.py` (WebSocket con el mismo sistema que las llamadas, ahora en `voz.js`). Al terminar se sube la grabación completa |
+| Acta al terminar / al colgar | Casilla al subir o grabar (`acta_auto`), y aviso «Llamada transcrita» con **Crear el acta** |
+| Actas largas | Por partes de ~9 000 *tokens*, cortando entre frases, y una consulta final que las une |
+| Vocabulario | Lista por persona, pasada como `hotwords` a faster-whisper (audios, llamadas y grabaciones) |
+| Búsqueda | `/api/buscar`: nombre, texto y acta; sin tildes ni mayúsculas; todas las palabras en cualquier orden |
+| Compartir | Lista `compartida` (ids de chat o grupo) en `datos.json`; acceso de solo lectura mientras se sea miembro activo |
+| Idioma en las llamadas | Desplegable en el panel, para todos y cambiable en marcha; también «Detección automática» |
+| Borrado del audio | Hilo que cada 6 h borra los audios de más de `AUDIO_DIAS` (90) días |
+| App instalable y avisos | `manifest.webmanifest`, `sw.js` sin caché, iconos generados con Edge sin interfaz; avisos con `showNotification` desde el propio dispositivo (sin *web push*) |
+
+**Elección del separador de voces.** Se probaron dos modelos de voz con sherpa-onnx sobre una conversación de dos voces sintéticas y una grabación real de 4 personas: 3D-Speaker ERes2Net acertó el 77 % de los fragmentos con voz (WeSpeaker, el 62 %) y separó bien las 4 voces reales. pyannote con PyTorch se descartó porque volvería a hacer la imagen de unos 5 GB.
+
+**Medido** (portátil sin GPU):
+
+| Prueba | Resultado |
+|---|---|
+| Audio de 42 s con dos personas, separando voces | 19 s en total; 5 de 5 fragmentos con la persona correcta |
+| Grabación de reunión en el navegador | Primer texto en directo a los 13-16 s de empezar (la primera frase es larga); duración del archivo final igual a la grabada |
+| Imagen de Whisper | de 0,89 a 1,05 GB (sherpa-onnx + modelos) |
+| Acta por partes (forzada con partes pequeñas: 2 partes + unión) | 12 min de IA (~4 min por consulta, casi todo en escribir la respuesta). Una reunión real de 2 h serían unas 3 partes + unión: ~15-20 min |
+
+**Problemas encontrados:**
+
+| Problema | Solución |
+|---|---|
+| Al leer `datos.json` justo mientras se reemplazaba, a veces no existía (carpeta compartida con Windows) | `load_entry` reintenta unas veces antes de responder 404 |
+| La clase `recording` del cuerpo de la página ya la usaba el botón del micrófono del chat (fondo rojo) | La grabación usa `rec-on` |
+| El panel «En este dispositivo» se pintaba antes de estar en la página y quedaba vacío | Se pinta al crearlo, sin esperar a que esté en la página |
+| Con un texto que cabe en una sola parte, el acta por partes hacía una «unión» innecesaria | Por partes solo si salen dos o más |
+| La búsqueda no encontraba nada dentro de las actas: `datos.json` solo dice si hay acta, el contenido está en `acta.json` | La búsqueda lee `acta.json` |
+| La prueba con Ollama y dos Whisper a la vez se quedó sin memoria (16 GB) | Probar el acta con un solo contenedor de pruebas y la IA, sin navegadores abiertos |
+
+**Preguntar a la IA sobre una transcripción.** Botón **Preguntar**: chat con la IA local sobre lo que se dijo, respuesta escrita según sale (*streaming* de Ollama reenviado línea a línea). Cada línea lleva `[minuto] Quién: texto`, y la IA responde con el nombre, la frase entre comillas y el minuto, que en la página es un botón que lleva a esa línea.
+
+| Decisión | Por qué |
+|---|---|
+| Transcripción entera (hasta ~3 000 *tokens*) siempre con el mismo principio y `num_ctx` fijo (8 192) | Ollama reutiliza lo ya leído: la primera respuesta ~1-1,5 min, las siguientes 3-11 s. Un tamaño de contexto distinto recargaría el modelo |
+| Más larga: fragmentos por palabras de la pregunta (raíz de 5 letras, sin tildes; las palabras raras pesan más) ± 2 líneas, hasta ~1 500 *tokens* | En CPU la IA lee ~10-15 *tokens*/s: una hora entera tardaría ~15 min por pregunta. Así, ~30-45 s |
+| Un candado (`ia_lock`) para actas y preguntas | Dos consultas a la vez no caben bien en 16 GB y van las dos más lentas |
+| Conversación solo en la pestaña del navegador | No se guarda nada nuevo en el servidor |
+| Líneas como `Ana [1:05]: texto` y un ejemplo de respuesta en las instrucciones | Con `[1:05] Ana: texto` el modelo de 4B se equivocaba de persona en frases como «Lucía se encarga… y yo preparo…» y añadía notas; así acierta y responde en una frase + la cita |
+
+| Prueba (portátil sin GPU) | Resultado |
+|---|---|
+| Llamada corta, «¿Quién dijo que se encargaba de llamar al proveedor?» | «Luis… Lo dijo Luis [0:27]: «yo me encargo de llamar al proveedor mañana por la mañana…»» en 42 s (86 s con el modelo sin cargar) |
+| Pregunta de seguimiento («¿Y cuándo lo va a hacer?») | 14 s, responde «mañana por la mañana» |
+| Algo que no se dijo («¿Cuánto cuesta el presupuesto?») | «No aparece en la transcripción», 5 s |
+| Llamada larga (~5 400 *tokens*, la frase en el minuto 10) | Encuentra la línea correcta («el lunes») en 41 s |
+| Audio real con dos voces separadas: «Lucia se encarga de llamar al proveedor», dicho por Helena | «Lucia se encargaba… Lo dijo Helena [0:23]»; también acierta quién manda el informe y cuándo, y quién prepara la presentación |
+
+## 15. Pendiente / ideas
+
+- Probar **Preguntar** con llamadas reales largas y preguntas con otras palabras («¿quién iba a contactar con el suministrador?»): la búsqueda de fragmentos es por palabras, no por significado.
+- Medir el acta por partes con una reunión real de más de 1 h 15 min.
+- Probar la separación de voces con reuniones reales (sala con eco, gente que se pisa).
 - Probar el correo con una cuenta real de Gmail (contraseña de aplicación). Ya no es necesario para avisar al equipo (se hace con menciones en Notion).
 - Slack y Google Docs como alternativas (opcional).
+- Medir faster-whisper con una reunión real (voces naturales, ruido) y comparar `base` con `small`.
+- Probar la transcripción en directo con personas reales en dispositivos distintos (con HTTPS), y valorar el modelo `small` solo para las llamadas.
 - Subir el *timeout* de 30 min de los flujos de n8n para reuniones de más de 2 h (la interfaz web no tiene ese límite).
 - Confirmar la licencia del repositorio original (su README dice MIT, pero no tiene archivo `LICENSE`).
 

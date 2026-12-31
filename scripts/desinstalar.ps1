@@ -1,4 +1,4 @@
-﻿# Elimina contenedores, datos internos e imágenes del Transcriptor (libera unos 7 GB).
+﻿# Elimina contenedores, datos internos e imágenes del Transcriptor (libera unos 14 GB).
 # No toca la carpeta shared-data (audios y transcripciones) ni desinstala Docker Desktop.
 . "$PSScriptRoot\comun.ps1"
 

@@ -12,6 +12,7 @@ $archivos = Get-ChildItem $Raiz -Recurse -File -Force | ForEach-Object {
     $_ -ne '.env' -and
     $_ -notmatch '^\.git(\\|$)' -and
     $_ -notmatch '\.zip$' -and
+    $_ -notmatch '(^|\\)__pycache__\\' -and
     ($_ -notmatch '^shared-data\\' -or $_ -match '\\\.gitkeep$')
 }
 

@@ -72,7 +72,27 @@ y es gratis.
  CÓMO SE USA
 ---------------------------------------------------------------------
 
- La página tiene dos pestañas arriba: TRANSCRIBIR e HISTORIAL.
+ LA PRIMERA VEZ te pedirá crear una cuenta. Esa primera cuenta es la
+ del ADMINISTRADOR: créala tú antes de dar acceso a nadie. Los demás
+ pulsan "Crear una cuenta" y tú los apruebas en "Mi cuenta" (el icono
+ de la persona, arriba a la derecha). Cada uno ve solo lo suyo.
+
+ ¿Alguien olvidó su contraseña? En "Mi cuenta" pulsa "Nueva
+ contraseña" junto a su nombre. Si la olvidaste tú (administrador),
+ abre una terminal en esta carpeta y escribe:
+    docker compose exec whisper python auth.py TU-USUARIO
+
+ La página tiene cinco pestañas: TRANSCRIBIR, HISTORIAL, CHAT, GRUPOS y
+ LLAMADAS.
+
+ CHAT: escribe el nombre de usuario de la otra persona y envíale una
+ solicitud. Podréis hablar cuando la acepte.
+ GRUPOS: crea uno e invita a gente por su usuario (tienen que aceptar),
+ o dales el código del grupo para que pidan entrar y tú los aceptas.
+ LLAMADAS: llamadas de voz y videollamadas con tus contactos y grupos.
+ Pulsa el botón de subtítulos para ver EN DIRECTO lo que dice cada
+ persona (elige el idioma). Al colgar puedes crear el acta o abrir la
+ transcripción de la llamada.
 
  TRANSCRIBIR
    1. Elige el idioma del audio (por defecto, Español).
@@ -109,6 +129,25 @@ y es gratis.
 
  Además, cada transcripción se guarda como .txt en:
      C:\Transcriptor\shared-data\transcripciones
+
+ MÁS COSAS
+   - GRABAR UNA REUNIÓN: en TRANSCRIBIR pulsa "Empezar a grabar". Ves
+     el texto mientras se habla y, al terminar, se transcribe entera.
+   - QUIÉN HABLA: marca "Distinguir quién habla" antes de subir o
+     grabar. Saldrá "Persona 1", "Persona 2"... y con el botón
+     "Nombres" les pones su nombre.
+   - PREGUNTAR: en una transcripción o llamada pulsa "Preguntar" y
+     escribe, p. ej., "¿quién dijo que llamaría al proveedor?". La IA
+     responde con el nombre, la frase y el minuto (pulsa el minuto
+     para ir a esa línea). La primera respuesta tarda alrededor de
+     1 minuto; las siguientes, unos segundos.
+   - COMPARTIR: envía una transcripción a un chat o grupo; allí la
+     pueden leer y escuchar, pero no cambiar.
+   - VOCABULARIO: en "Mi cuenta" escribe nombres y palabras propias
+     (clientes, productos, siglas) para que las escriba bien.
+   - El AUDIO se borra solo a los 90 días; el texto y el acta se quedan.
+   - APP EN EL MÓVIL: en "Mi cuenta" > "Instalar la app" y "Avisos"
+     (necesita que el transcriptor se abra con una dirección https).
 
 
 ---------------------------------------------------------------------
@@ -242,7 +281,7 @@ y es gratis.
 ---------------------------------------------------------------------
 
  Doble clic en  4-DESINSTALAR.bat  y escribe SI.
- Libera unos 18 GB. NO borra la carpeta shared-data, donde están tu
+ Libera unos 14 GB. NO borra la carpeta shared-data, donde están tu
  historial (shared-data\historial) y los .txt: si vuelves a instalar,
  lo recuperas todo. Para borrarlo del todo, elimina la carpeta
  C:\Transcriptor a mano después de desinstalar.

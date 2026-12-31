@@ -65,19 +65,19 @@ Herramienta de automatización con editor visual. Aquí aloja los **formularios 
 La versión está **fijada** (no `latest`) porque los flujos se construyeron y probaron en la 2.44.6; versiones nuevas cambian a menudo los nodos.
 
 ### Whisper (imagen propia `transcriptor-whisper`, `whisper/Dockerfile`)
-Modelo de voz a texto de OpenAI envuelto en una aplicación FastAPI que ofrece:
+Modelo de voz a texto Whisper (de OpenAI), ejecutado con **faster-whisper**, envuelto en una aplicación FastAPI que ofrece:
 
 - la **interfaz web** principal y su API (cola, historial, edición, exportación): ver [INTERFAZ.md](INTERFAZ.md);
 - el endpoint `/transcribe` que usan los flujos de n8n.
 
 | Capa | Versión | Nota |
 |---|---|---|
-| Imagen base | `python:3.10-slim` | + `ffmpeg` (decodifica cualquier formato de audio/vídeo) y `git` |
-| PyTorch | `2.14.1` (índice **CPU**) | La versión por defecto arrastra varios GB de librerías NVIDIA CUDA inútiles sin GPU |
+| Imagen base | `python:3.10-slim` | Imagen final de unos 0,9 GB (con PyTorch y openai-whisper eran 4,9 GB) |
+| faster-whisper | `1.2.1` | Los mismos modelos de Whisper sobre CTranslate2, con pesos de 8 bits (`int8`) en el procesador. Decodifica audio y vídeo con PyAV, que trae su propio FFmpeg. Incluye el filtro de silencios (Silero VAD) |
 | FastAPI / Uvicorn | `0.159.1` / `0.54.0` | Servidor web de la API |
-| Whisper | commit `86098128c0b4f24f0e2aa2994de830614b474227` | Fijado para que todos instalen lo mismo |
 | python-docx | `1.1.2` | Exportación a Word |
-| Modelo | `base` (~140 MB) | Se descarga al primer arranque y se guarda en el volumen `whisper_storage` |
+| sherpa-onnx | `2.0.4` | **Distinguir quién habla**: segmentación *pyannote 3.0* + *embeddings* 3D-Speaker ERes2Net (~45 MB, descargados al crear la imagen en `/opt/voces`). Añade ~0,15 GB a la imagen |
+| Modelo | `base` (~140 MB, `Systran/faster-whisper-base`) | Se descarga de Hugging Face al primer arranque y se guarda en el volumen `whisper_storage` (`/root/.cache/whisper/faster-whisper`); después funciona sin Internet |
 
 ### Ollama (`ollama/ollama:0.40.11`)
 Ejecuta el modelo de lenguaje que redacta las **actas de reunión** (flujo `acta-reunion.json`, ver [WORKFLOWS.md](WORKFLOWS.md#3-acta-de-reunión-transcripción--resumen-con-ia)). El modelo `qwen3:4b-instruct` (2,5 GB, cuantizado Q4_K_M) lo descarga `1-INSTALAR.bat` con `ollama pull` y se guarda en el volumen `ollama_storage`.
@@ -113,11 +113,16 @@ La petición espera a que termine la transcripción, incluida la espera en cola 
 Prueba desde PowerShell (sin n8n):
 
 ```powershell
-curl.exe -F "file=@C:\ruta\mi-audio.mp3" "http://localhost:9000/transcribe?language=es"
+# Hace falta iniciar sesión
+Invoke-RestMethod http://localhost:9000/api/sesion -Method Post -ContentType application/json -SessionVariable s -Body (@{usuario='ana'; clave='...'} | ConvertTo-Json)
+$cookie = $s.Cookies.GetCookies('http://localhost:9000')['transcriptor_sesion'].Value
+curl.exe -b "transcriptor_sesion=$cookie" -F "file=@C:\ruta\mi-audio.mp3" "http://localhost:9000/transcribe?language=es"
 ```
 
+n8n no necesita sesión: `main.py` lo reconoce por su dirección en la red interna de Docker (`is_n8n`), y solo para `/transcribe` y para guardar actas.
+
 Detalles de `main.py`:
-- El modelo se carga una vez al arrancar (`whisper.load_model("base")`).
+- El modelo se carga una vez al arrancar (`WhisperModel(...)`), con **un hilo por núcleo real** del procesador (`physical_cores()`): en un portátil de 4 núcleos / 8 hilos, usar 8 lo hacía 2,4 veces más lento. Búsqueda simple (`beam_size=1`, como hacía openai-whisper) y filtro de silencios activado.
 - Cada audio recibido (de la interfaz o de n8n) se guarda en `shared-data\historial\<id>\` junto con su transcripción; se borra al borrar la entrada desde la interfaz.
 - Se procesa un audio cada vez en un hilo de trabajo; el resto espera en una cola compartida.
 - El endpoint `/ffmpeg` del proyecto original se ha **eliminado**: permitía ejecutar comandos arbitrarios.
@@ -126,7 +131,7 @@ Detalles de `main.py`:
 
 | Dónde | Qué contiene | Se borra con… |
 |---|---|---|
-| `shared-data\historial\` (carpeta normal) | Audio + datos (`datos.json`) de cada transcripción | Al borrarla desde la interfaz |
+| `shared-data\historial\` (carpeta normal) | Audio + datos (`datos.json`) de cada transcripción | Al borrarla desde la interfaz. El **audio** solo, a los 90 días (`AUDIO_DIAS`) |
 | `shared-data\transcripciones\` (carpeta normal) | Copia `.txt` de cada transcripción | Al borrarla desde la interfaz |
 | `shared-data\audios\` | Audios para el flujo por carpeta | Nunca automáticamente |
 | Volumen `transcriptor_postgres_storage` | Flujos, cuenta n8n, ejecuciones | `4-DESINSTALAR.bat` (`down -v`) |
@@ -152,11 +157,31 @@ Todos los contenedores tienen `restart: unless-stopped`: si Docker Desktop arran
 | `N8N_RESTRICT_FILE_ACCESS_TO=/shared` | n8n solo puede leer/escribir en `shared-data` |
 | Telemetría de n8n desactivada | Privacidad |
 | Envío a Notion / correo solo con un botón | El acta sale del equipo únicamente cuando el usuario la ha revisado y decide enviarla |
+| Llamadas: WebSocket solo con sesión y desde la misma dirección (`Origin`); solo puede llamar o unirse quien está activo en ese chat o grupo | Una web ajena no puede usar la sesión para llamar, y nadie entra en llamadas de conversaciones que no son suyas |
+| Audio y vídeo de las llamadas de navegador a navegador (WebRTC, cifrado), sin grabar | El servidor solo guarda el historial |
+| Transcripción en directo: opcional, visible para todos («Transcribiendo»); cada navegador envía solo su micrófono y solo si no está silenciado; se procesa con el Whisper del equipo y se guarda solo el texto | La voz no sale a ningún servicio externo ni se graba. Solo quien está en la llamada puede activarla o enviar audio, y el texto solo lo abren quienes participaron o fueron llamados |
+| Grabar una reunión: el texto en directo va solo al Whisper del equipo, con sesión y misma dirección (`Origin`), y no se guarda | Igual que en las llamadas: la voz no sale del equipo |
+| Compartir: solo en chats o grupos en los que se está; quien la recibe solo puede leer (todo lo que no es `GET` da `403`) y deja de verla si sale del grupo o se deja de compartir | Nadie cambia o borra lo de otra persona, y el acceso dura lo que dura la pertenencia al grupo |
+| Audios borrados a los 90 días (`AUDIO_DIAS`) | Menos datos personales (las voces) guardados de lo necesario; el texto se conserva |
+| Avisos del sistema creados en el propio dispositivo, sin *web push*, y sin el texto de los mensajes | No pasan por servidores de Google, Apple o Mozilla, y no se leen en la pantalla de bloqueo |
+| *Service worker* sin caché | Ni la app ni las transcripciones se quedan guardadas en el móvil |
 | Secretos de Notion y correo solo en n8n (`CREDENCIAL_NOTION` / `CREDENCIAL_CORREO` en los JSON) | No están en el repositorio, el ZIP ni la interfaz |
 
-Ni la interfaz ni el formulario **piden contraseña**; es aceptable porque solo son accesibles desde el propio equipo.
+La **interfaz pide usuario y contraseña** (ver [INTERFAZ.md](INTERFAZ.md#cuentas)). Los **formularios de n8n no**: es aceptable porque solo son accesibles desde el propio equipo. Si algún día se publica la interfaz en Internet, publicar solo el puerto 9000, siempre con HTTPS, y no el 5678 ni el 11434.
 
 ## Cambiar el modelo o usar GPU
 
-- **Modelo más preciso**: en `whisper/app/main.py` cambiar `"base"` por `"small"` (≈ 2-3 veces más lento) o `"medium"` (mucho más lento en CPU, necesita ~5 GB de RAM). Después reconstruir: `docker build -t transcriptor-whisper .\whisper; docker compose up -d`. Las transcripciones anteriores conservan el modelo con que se hicieron (campo `modelo`).
-- **GPU NVIDIA**: quitar `--index-url .../cpu` del `Dockerfile` (instalar torch con CUDA) y descomentar el bloque `deploy:` de `docker-compose.yml`. No probado en este proyecto.
+Se ajusta con variables de entorno del servicio `whisper` en `docker-compose.yml` (bloque `environment:`), sin reconstruir la imagen; después `docker compose up -d whisper`:
+
+| Variable | Por defecto | Efecto |
+|---|---|---|
+| `WHISPER_MODEL` | `base` | `small` es más preciso pero unas 3 veces más lento (medido: 42,7 s para el audio de 3 min 24 s, frente a 13,5 s); `medium` es mucho más lento en CPU. Se descarga la primera vez |
+| `WHISPER_BEAM` | `1` | `5` busca más alternativas: medido el doble de lento sin mejorar el resultado |
+| `WHISPER_THREADS` | núcleos reales | Forzar el número de hilos |
+| `AUDIO_DIAS` | `90` | Días tras los que se borra el audio de cada transcripción (`0` = nunca) |
+| `PREGUNTAS_TOKENS` | `3000` | Hasta cuántos *tokens* la transcripción se manda entera al preguntar a la IA (más larga: solo los fragmentos relacionados) |
+| `ACTA_CONTEXTO_TOKENS` / `ACTA_TROZO_TOKENS` | `32768` / `9000` | A partir de cuántos *tokens* el acta se hace por partes, y tamaño de cada parte |
+
+Las transcripciones anteriores conservan el modelo con que se hicieron (campo `modelo`).
+
+- **GPU NVIDIA**: faster-whisper puede usar CUDA (`device="cuda"` en `main.py`, con las librerías cuBLAS y cuDNN en la imagen) y descomentar el bloque `deploy:` de `docker-compose.yml`. No probado en este proyecto.

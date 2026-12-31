@@ -5,9 +5,21 @@ Convierte audios (reuniones, clases, entrevistas, notas de voz…) en texto **en
 Se usa desde una página web local (`http://localhost:9000`):
 
 - **Transcribir**: arrastra uno o varios audios; se transcriben en cola, uno tras otro, con barra de progreso y tiempo restante.
-- **Historial**: todas las transcripciones con fecha, duración e idioma, y buscador por nombre o por el texto.
+- **Grabar una reunión** desde el navegador (también en el móvil), viendo el texto mientras se habla. Al terminar, la grabación se transcribe entera.
+- **Distinguir quién habla** (opcional): el texto sale separado por «Persona 1», «Persona 2»…, y se les pone nombre con un clic. Lo hacen modelos locales (sherpa-onnx).
+- **Crear el acta al terminar** (opcional): se marca al subir o grabar y el acta se crea sola en cuanto está el texto. Las reuniones largas se resumen por partes.
+- **Vocabulario propio**: nombres, clientes y términos que Whisper debe escribir bien (en *Mi cuenta*).
+- **Historial**: todas las transcripciones con fecha, duración e idioma, y buscador que mira en los nombres, los textos y las actas (sin tener en cuenta tildes ni mayúsculas).
+- **Preguntar a la IA** sobre cualquier transcripción o llamada: «¿quién dijo que llamaría al proveedor?» y responde con el nombre, la frase y el minuto (que lleva a esa línea). Con la misma IA local de las actas.
+- **Compartir** una transcripción y su acta en un chat o un grupo: quien está ahí puede leerla, escucharla y descargarla, pero no cambiarla.
+- **Borrado automático del audio** a los 90 días (configurable): el texto, el acta y las descargas se quedan.
 - **Reproductor sincronizado**: al pulsar una frase, el audio salta a ese momento y la frase que suena se resalta.
 - **Editar** el texto y el título en el navegador; **descargar** en `.txt`, Word (`.docx`) o subtítulos (`.srt`).
+- **Cuentas**: cada persona entra con su usuario y contraseña y ve solo sus transcripciones. La primera cuenta es la de administrador, que aprueba las demás.
+- **Chat y grupos** entre las personas con cuenta: mensajes, notas de voz, imágenes, vídeos y archivos (hasta 100 MB). Para hablar hay que enviar una solicitud y que la otra persona la acepte.
+- **Llamadas de voz y videollamadas** con tus contactos y grupos (hasta 6 personas), con micrófono, cámara y pantalla compartida. El audio y el vídeo van de navegador a navegador, sin grabarse.
+- **Transcripción en directo de las llamadas** (opcional): cualquiera de la llamada la activa, elige el idioma, y todos ven, unos segundos después de cada frase, lo que dice cada persona con su nombre. La hace el mismo Whisper del equipo. Al colgar se puede crear el acta con un botón, o abrirla como una transcripción más del Historial.
+- **App instalable** en el móvil y el ordenador (PWA), con **avisos** de llamadas, mensajes nuevos y transcripciones o actas listas. Necesita HTTPS (o `localhost`).
 - Modo claro y oscuro; funciona también en pantallas pequeñas.
 
 **Actas de reunión con IA** (`http://localhost:5678/form/acta`): sube el audio de una reunión y, además de transcribirlo, una IA local (**Qwen3 4B** en **Ollama**) redacta el acta: resumen ejecutivo, temas tratados, puntos clave, decisiones y tareas con responsable y fecha límite. También se puede crear el acta de **cualquier audio ya transcrito** con el botón **Crear acta** (en la transcripción o en el Historial). El acta queda junto a su transcripción: el botón **Ver acta** la muestra y permite descargarla en **Word** o `.md`. También se guarda en `shared-data\actas`. Tampoco sale nada del equipo.
@@ -122,24 +134,30 @@ Solo son accesibles desde el propio ordenador (no desde la red local).
 
 ## Rendimiento orientativo
 
-Medido en un portátil de gama media sin GPU (solo procesador), modelo `base`: un audio de 2 min 45 s tardó **36 segundos** (≈ 1/5 de su duración). Una reunión de 2 horas rondaría los 25-30 minutos (estimado, no medido).
+Medido en un portátil de gama media sin GPU (Intel Core i5-8265U, 4 núcleos), modelo `base` con faster-whisper: un audio de 3 min 24 s tardó **13,5 segundos** (≈ 1/15 de su duración; con la versión anterior, openai-whisper, tardaba 36,8 s). Una reunión de 2 horas rondaría los 8-10 minutos (estimado, no medido).
 
 **Actas** (mismo portátil, modelo `qwen3:4b-instruct`): una reunión de 2 minutos tardó entre **3 min 10 s y 4 min** en total (3 pruebas), de los que unos 3 minutos son de la IA. Lo que más pesa es la longitud de la transcripción; para una reunión de 1 hora no está medido (previsiblemente de 15 a 30 minutos de IA).
 
 ## Limitaciones
 
-- No distingue quién habla. En las actas, cuando alguien dice «yo me encargo», la IA puede equivocarse de responsable; escribir los participantes en el formulario ayuda mucho.
+- Distinguir quién habla es opcional y aproximado: con voces parecidas, gente que se pisa o mucho ruido puede juntar dos personas o partir una en dos. Si se sabe cuántas personas hablan, conviene indicarlo. En las actas, cuando alguien dice «yo me encargo», la IA puede equivocarse de responsable: poner nombre a las voces o escribir los participantes ayuda mucho.
 - Las actas las redacta un modelo pequeño: son un borrador que hay que **revisar** antes de distribuir.
-- Una transcripción de más de ~1 h 15 min de conversación no se puede resumir de una vez: el formulario de actas da un error (la transcripción sí queda en el historial).
+- Las actas de más de ~1 h 15 min de conversación se crean por partes desde la interfaz web (tardan más: cada parte y la unión final son una consulta a la IA). El formulario de actas de n8n sigue resumiendo de una vez y da un error con esas reuniones.
 - La IA de las actas ocupa unos 3,5 GB de RAM mientras trabaja y los libera 10 minutos después.
-- El modelo `base` es rápido pero comete errores con nombres propios, términos técnicos, ruido o música.
+- El modelo `base` es rápido pero comete errores con nombres propios, términos técnicos, ruido o música. Se puede usar uno más preciso (ver [ARQUITECTURA.md](docs/ARQUITECTURA.md#cambiar-el-modelo-o-usar-gpu)), a costa de velocidad.
 - Se transcribe **un audio cada vez** (Whisper ya usa todo el procesador); los demás esperan en cola.
 - Los flujos de n8n esperan como máximo **30 minutos** por audio (incluida la espera en cola); para audios de más de ~2 h hay que subir ese límite. La interfaz web no tiene ese límite.
 - Instalador probado solo en Windows 11.
+- Las llamadas necesitan `localhost` o HTTPS, y para llamar a través de Internet un servidor TURN (ver [INTERFAZ.md](docs/INTERFAZ.md#llamadas)). Los grupos admiten hasta 6 personas por llamada.
+- Instalar la app y los avisos necesitan una dirección segura (HTTPS, o `localhost` en el propio equipo). Los avisos solo llegan mientras la app está abierta, aunque sea en segundo plano: no se usa *web push*, que pasaría por servidores de Google, Apple o Mozilla.
+- El audio se borra a los 90 días de subirlo (variable `AUDIO_DIAS` del servicio `whisper` en `docker-compose.yml`; `0` = nunca). Pasado ese tiempo ya no se puede escuchar ni volver a transcribir.
+- La transcripción en directo (llamadas y grabación de reuniones) usa el modelo `base` con frases cortas: comete más errores que con un audio completo. El texto llega de 1 a 3 s después de cada frase; si a la vez se está transcribiendo un archivo, de 3 a 8 s (la llamada va primero y el archivo se pausa entre fragmentos). Mientras se crea un acta (Ollama ocupa el procesador) puede ir más lenta.
 
 ## Licencias y créditos
 
-- **Whisper** — OpenAI, licencia MIT.
+- **Whisper** (modelos) — OpenAI, licencia MIT. **faster-whisper** — SYSTRAN, licencia MIT.
+- **Archivo** (tipografía de la interfaz) — The Archivo Project Authors, licencia SIL Open Font 1.1 (`whisper/app/static/fonts/OFL.txt`).
+- **sherpa-onnx** (separar voces) — k2-fsa, licencia Apache 2.0, con los modelos **pyannote segmentation 3.0** (MIT) y **3D-Speaker ERes2Net** (Apache 2.0).
 - **Ollama** — licencia MIT. **Qwen3** (modelo de las actas) — Alibaba, licencia Apache 2.0.
 - **n8n** — n8n GmbH, [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/): uso interno gratuito permitido.
 - **Repositorio base** — [sandovaledwin/whisper-n8n](https://github.com/sandovaledwin/whisper-n8n). Su README indica "MIT (or your preferred license)" pero no incluye archivo `LICENSE`; conviene confirmarlo con su autor antes de publicar este proyecto en un repositorio público.

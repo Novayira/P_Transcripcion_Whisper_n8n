@@ -7,10 +7,11 @@ const LANGUAGES = [
   ['eu', 'Euskera'], ['pt', 'Portugués'], ['fr', 'Francés'], ['it', 'Italiano'], ['de', 'Alemán'],
 ];
 const LANG_NAMES = Object.fromEntries(LANGUAGES.filter(([c]) => c !== 'auto'));
-const ORIGINS = { web: 'Web', formulario: 'Formulario n8n', carpeta: 'Carpeta', acta: 'Formulario de actas', api: 'API' };
+const ORIGINS = { web: 'Web', formulario: 'Formulario n8n', carpeta: 'Carpeta', acta: 'Formulario de actas', api: 'API', llamada: 'Llamada' };
 const ACTA_FORM = 'http://localhost:5678/form/acta';
 
 const state = {
+  user: null,           // cuenta que ha iniciado sesión
   entries: [],
   ratio: 0.25,
   uploads: [],          // subidas desde este navegador aún no terminadas
@@ -55,12 +56,38 @@ const ICONS = {
   check: '<path d="M5 12l5 5 9-10"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   inbox: '<path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M18 14.5a7 7 0 0 1 4 6.5"/>',
+  chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
+  clip: '<path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   acta: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   notion: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 16V8l6 8V8"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  phoneOff: '<path d="M10.7 13.3a11 11 0 0 1-2.2-3.8L11 8 9 3H5a2 2 0 0 0-2 2 16 16 0 0 0 4.4 11.6M10.4 16.6A16 16 0 0 0 19 21a2 2 0 0 0 2-2v-4l-5-2-1.5 2.5M3 21L21 3"/>',
+  video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5l6-3.5v10l-6-3.5"/>',
+  videoOff: '<path d="M10 6h4a2 2 0 0 1 2 2v2.5l6-3.5v10l-2-1.2M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2M2 2l20 20"/>',
+  micOff: '<path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.9 5M19 11a7 7 0 0 1-.4 2.3M12 18v3M3 3l18 18"/>',
+  screen: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10l3-3 3 3M12 7v6"/>',
+  minimize: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  arrowIn: '<path d="M17 7L7 17M15 17H7V9"/>',
+  arrowOut: '<path d="M7 17L17 7M9 7h8v8"/>',
+  arrowMissed: '<path d="M3 7l9 9 6-6M14 10h4v4"/>',
+  logout: '<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M15 17l5-5-5-5M20 12H9"/>',
+  send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  captions: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 11h4M14 11h4M6 15h8M16 15h2"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  record: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  install: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7M9 11l3 3 3-3M10 18h4"/>',
+  book: '<path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M4 17a3 3 0 0 1 3-3h11"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
 };
 function icon(name, size = 18) {
@@ -121,6 +148,11 @@ function saveSession() {
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
+  if (res.status === 401) {
+    // Sesión caducada o cerrada: el servidor mostrará la página para entrar (sin perder cambios a medias)
+    if (!state.dirty) location.reload();
+    throw new Error('Tu sesión ha caducado. Copia los cambios que no hayas guardado y recarga la página para entrar');
+  }
   if (!res.ok) {
     let msg = `Error ${res.status}`;
     try { msg = (await res.json()).detail || msg; } catch (e) { /* respuesta sin JSON */ }
@@ -130,6 +162,9 @@ async function api(path, options = {}) {
 }
 
 const isActive = (e) => e.estado === 'en_cola' || e.estado === 'procesando';
+const VOICE_COLORS = 8;   // .voice-0 … .voice-7 en styles.css
+const voiceClass = (e, name) => `voice voice-${Math.max(0, (e.hablantes || []).indexOf(name)) % VOICE_COLORS}`;
+const segLine = (s) => (s.hablante ? `${s.hablante}: ${s.texto}` : s.texto);
 const actaBusy = (e) => e.acta_estado === 'en_cola' || e.acta_estado === 'generando';
 
 function statusChip(e) {
@@ -148,6 +183,7 @@ function progressInfo(e) {
   if (e.estado === 'procesando') {
     const p = e.progreso || 0, elapsed = e.segundos_procesando || 0;
     if (!e.duracion) return { text: 'Preparando el audio…', frac: null };
+    if (e.fase === 'voces') return { text: `Distinguiendo quién habla · ${fmtDuration(e.duracion)} de audio`, frac: null };
     let remaining = p > 0.03 ? elapsed * (1 - p) / p : Math.max(state.ratio * e.duracion - elapsed, 0);
     return {
       text: `Transcribiendo · ${Math.round(p * 100)} % · quedan ${fmtRemaining(remaining)} · ${fmtDuration(e.duracion)} de audio`,
@@ -169,8 +205,9 @@ function actaProgressInfo(e) {
   const elapsed = e.acta_segundos || 0, total = e.acta_estimado || 0;
   if (!total) return { text: 'Creando el acta…', frac: null };
   const left = total - elapsed;
+  const part = e.acta_fase ? ` · ${e.acta_fase}` : '';     // reuniones largas: se resume por partes
   return {
-    text: `Creando el acta · ${left > 30 ? `quedan ${fmtRemaining(left)}` : 'ya casi está'} (estimado)`,
+    text: `Creando el acta${part} · ${left > 30 ? `quedan ${fmtRemaining(left)}` : 'ya casi está'} (estimado)`,
     frac: Math.min(elapsed / total, 0.97),
   };
 }
@@ -183,7 +220,7 @@ function actaButton(e) {
       icon('acta', 15), 'Ver acta');
   }
   if (actaBusy(e)) return el('span', { class: 'chip run' }, el('span', { class: 'dot' }), 'Creando acta');
-  if (e.estado !== 'lista') return null;
+  if (e.estado !== 'lista' || e.mia === false) return null;
   return el('button', { class: 'btn btn-sm', type: 'button', title: 'Crear el acta de esta reunión con IA', onclick: go(`#/t/${e.id}/crear-acta`) },
     icon('spark', 15), 'Crear acta');
 }
@@ -203,10 +240,14 @@ async function poll() {
     state.loaded = true;
     for (const e of state.entries) {
       const old = before.get(e.id);
-      if (old && isActive(old) && e.estado === 'lista' && state.sessionIds.includes(e.id)) {
+      if (old && isActive(old) && e.estado === 'lista' && (state.sessionIds.includes(e.id) || e.acta_estado)) {
         toast(`«${e.nombre}» ya está transcrito`);
+        notify('Transcripción lista', `«${e.nombre}» ya está transcrito`, `#/t/${e.id}`, `t-${e.id}`);
       }
-      if (old && actaBusy(old) && e.acta) toast(`El acta de «${e.nombre}» está lista`);
+      if (old && actaBusy(old) && e.acta) {
+        toast(`El acta de «${e.nombre}» está lista`);
+        notify('Acta lista', `El acta de «${e.nombre}» está lista`, `#/t/${e.id}/acta`, `a-${e.id}`);
+      }
       if (old && actaBusy(old) && e.acta_estado === 'error') toast(`No se pudo crear el acta de «${e.nombre}»`);
     }
     if (state.entries.some(isActive) && !poll.ratioLoaded) {
@@ -232,11 +273,12 @@ function updateChrome() {
 
 // --- Subidas --------------------------------------------------------------------
 
-function addFiles(files, language) {
+// opts: { language, voices (distinguir quién habla), people (0 = no se sabe), acta (crearla al terminar) }
+function addFiles(files, opts) {
   const rejected = [];
   for (const file of files) {
     if (!AUDIO_EXT.includes(extOf(file.name))) { rejected.push(file.name); continue; }
-    state.uploads.push({ key: Math.random().toString(36).slice(2), file, language, sent: 0, error: null });
+    state.uploads.push({ key: Math.random().toString(36).slice(2), file, ...opts, sent: 0, error: null });
   }
   if (rejected.length) toast(`No es un audio compatible: ${rejected.join(', ')}`);
   if (view && view.update) view.update();
@@ -250,6 +292,9 @@ function pumpUploads() {
   const form = new FormData();
   form.append('file', next.file);
   form.append('idioma', next.language);
+  form.append('separar_voces', next.voices ? 'true' : 'false');
+  form.append('personas', String(next.people || 0));
+  form.append('acta', next.acta ? 'true' : 'false');
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/transcripciones');
   xhr.upload.onprogress = (ev) => {
@@ -274,50 +319,80 @@ function pumpUploads() {
 }
 
 window.addEventListener('beforeunload', (ev) => {
-  if (state.uploads.some((u) => !u.error) || state.dirty) { ev.preventDefault(); ev.returnValue = ''; }
+  if (state.uploads.some((u) => !u.error) || state.dirty || (typeof recording !== 'undefined' && recording.active)) { ev.preventDefault(); ev.returnValue = ''; }
 });
 
 // --- Vista: Transcribir --------------------------------------------------------
 
+function pref(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch (e) { return fallback; } }
+function setPref(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* sin almacenamiento */ } }
+
 function viewTranscribe(root) {
-  let language = 'es';
-  try { language = localStorage.getItem('idioma') || 'es'; } catch (e) { /* sin almacenamiento */ }
+  const language = pref('idioma', 'es');
+  const options = () => ({ language: select.value, voices: voices.checked, people: Number(people.value), acta: acta.checked });
   const input = el('input', { type: 'file', multiple: true, accept: AUDIO_EXT.map((x) => '.' + x).join(','), hidden: true,
-    onchange: () => { addFiles(input.files, select.value); input.value = ''; } });
-  const select = el('select', { class: 'field', id: 'idioma', onchange: () => { try { localStorage.setItem('idioma', select.value); } catch (e) { /* */ } } },
+    onchange: () => { addFiles(input.files, options()); input.value = ''; } });
+  const select = el('select', { class: 'field', id: 'idioma', onchange: () => setPref('idioma', select.value) },
     LANGUAGES.map(([code, name]) => el('option', { value: code, selected: code === language }, name)));
+  // Distinguir quién habla (en el servidor, con modelos locales) y crear el acta en cuanto esté el texto
+  const voices = el('input', { type: 'checkbox', id: 'separar-voces', checked: pref('separar-voces', 'no') === 'si',
+    onchange: () => { setPref('separar-voces', voices.checked ? 'si' : 'no'); people.disabled = !voices.checked; } });
+  const people = el('select', { class: 'field field-sm', id: 'personas', 'aria-label': 'Cuántas personas hablan', disabled: !voices.checked,
+    onchange: () => setPref('personas', people.value) },
+  el('option', { value: '0' }, 'No sé cuántas'), [2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => el('option', { value: n }, `${n} personas`)));
+  people.value = pref('personas', '0');
+  const acta = el('input', { type: 'checkbox', id: 'acta-auto', checked: pref('acta-auto', 'no') === 'si',
+    onchange: () => setPref('acta-auto', acta.checked ? 'si' : 'no') });
+  const optionsRow = el('div', { class: 'upload-options' },
+    state.voices === false ? null : el('div', { class: 'option' },
+      el('label', { class: 'inline', for: 'separar-voces' }, voices, 'Distinguir quién habla'), people),
+    el('label', { class: 'inline option', for: 'acta-auto' }, acta, 'Crear el acta al terminar'));
 
   const drop = el('label', { class: 'dropzone', tabindex: 0,
     onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); input.click(); } },
     ondragover: (ev) => { ev.preventDefault(); drop.classList.add('over'); },
     ondragleave: () => drop.classList.remove('over'),
-    ondrop: (ev) => { ev.preventDefault(); drop.classList.remove('over'); addFiles(ev.dataTransfer.files, select.value); },
+    ondrop: (ev) => { ev.preventDefault(); drop.classList.remove('over'); addFiles(ev.dataTransfer.files, options()); },
   },
   input,
   el('span', { class: 'drop-icon' }, icon('upload', 24)),
   el('span', { class: 'drop-title' }, 'Arrastra aquí tus audios o pulsa para elegirlos'),
   el('span', { class: 'drop-hint' }, 'Puedes elegir varios a la vez: se transcriben uno detrás de otro. MP3, WAV, M4A (notas de voz), OGG/OPUS (WhatsApp), FLAC, WEBM, MP4…'));
 
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const recordCard = el('div', { class: 'card promo record-card' },
+    el('span', { class: 'item-icon rec-icon' }, icon('record')),
+    el('div', { class: 'grow' },
+      el('strong', {}, 'Grabar una reunión'),
+      el('div', { class: 'muted small' }, canRecord
+        ? 'Graba con el micrófono de este dispositivo y ve el texto mientras se habla. Al terminar, la grabación se transcribe entera (con las opciones de arriba).'
+        : 'Este navegador no permite grabar desde la página. Graba con la app de notas de voz y sube el archivo.')),
+    canRecord ? el('button', { class: 'btn btn-primary', type: 'button', onclick: () => startRecording(options()) }, icon('mic', 16), 'Empezar a grabar') : null);
+
   const queueTitle = el('h2', { class: 'section-title' }, 'En curso y recientes');
   const queueList = el('div', { class: 'list' });
 
   root.append(
+    el('div', { class: 'page-head' },
+      el('div', {}, el('h1', {}, 'Transcribir audio'),
+        el('p', { class: 'muted' }, 'Sube grabaciones, notas de voz o reuniones y obtén el texto con marcas de tiempo.')),
+      el('label', { class: 'inline', for: 'idioma' }, 'Idioma del audio', select)),
     el('section', { class: 'card' },
-      el('div', { class: 'upload-head' },
-        el('h1', {}, 'Transcribir audio'),
-        el('label', { class: 'inline', for: 'idioma' }, 'Idioma del audio', select)),
       drop,
+      optionsRow,
       el('p', { class: 'notice' }, icon('lock', 16),
-        el('span', {}, 'El audio se procesa en este ordenador y no sale de él. Cuando termine de subirse puedes cerrar la página: la transcripción sigue y aparecerá en ',
+        el('span', {}, 'El audio se procesa en el equipo del transcriptor, sin servicios externos. Cuando termine de subirse puedes cerrar la página: la transcripción sigue y aparecerá en ',
           el('a', { href: '#/historial' }, 'Historial'), '.'))),
+    recordCard,
     el('div', { class: 'card promo' },
       el('span', { class: 'item-icon' }, icon('spark')),
       el('div', { class: 'grow' },
         el('strong', {}, '¿Es una reunión? Crea su acta con IA'),
-        el('div', { class: 'muted small' }, 'Cuando el audio esté transcrito, pulsa «Crear acta» (en la transcripción o en el Historial): resumen ejecutivo, temas, decisiones y tareas con responsables. También puedes hacerlo todo de una vez con el formulario de actas de n8n.')),
-      el('a', { class: 'btn', href: ACTA_FORM, target: '_blank', rel: 'noopener' }, icon('acta', 16), 'Formulario de actas')),
+        el('div', { class: 'muted small' }, 'Marca «Crear el acta al terminar», o pulsa «Crear acta» cuando el audio esté transcrito: resumen ejecutivo, temas, decisiones y tareas con responsables.'
+          + (state.user.rol === 'admin' ? ' También puedes hacerlo todo de una vez con el formulario de actas de n8n.' : ''))),
+      state.user.rol === 'admin' && el('a', { class: 'btn', href: ACTA_FORM, target: '_blank', rel: 'noopener' }, icon('acta', 16), 'Formulario de actas')),
     queueTitle, queueList,
-    el('p', { class: 'footer' }, 'También puedes usar el ', el('a', { href: 'http://localhost:5678/form/transcribir' }, 'formulario sencillo de n8n'),
+    state.user.rol !== 'admin' ? '' : el('p', { class: 'footer' }, 'También puedes usar el ', el('a', { href: 'http://localhost:5678/form/transcribir' }, 'formulario sencillo de n8n'),
       ' · Los .txt se guardan en la carpeta shared-data\\transcripciones'),
   );
 
@@ -367,27 +442,71 @@ function viewTranscribe(root) {
 
 // --- Vista: Historial ----------------------------------------------------------
 
+const fold = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+// Texto con las palabras buscadas resaltadas (sin tener en cuenta tildes ni mayúsculas)
+function highlightWords(text, words) {
+  const folded = fold(text);
+  if (folded.length !== text.length || !words.length) return text;
+  const marks = new Array(text.length).fill(false);
+  for (const w of words) for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + w.length)) marks.fill(true, i, i + w.length);
+  const out = [];
+  let i = 0;
+  while (i < text.length) {
+    let j = i;
+    while (j < text.length && marks[j] === marks[i]) j++;
+    out.push(marks[i] ? el('mark', {}, text.slice(i, j)) : text.slice(i, j));
+    i = j;
+  }
+  return out;
+}
+
 function viewHistory(root) {
-  const input = el('input', { class: 'field', type: 'search', placeholder: 'Buscar por nombre o por texto…', value: state.search, 'aria-label': 'Buscar',
-    oninput: () => { state.search = input.value; update(); } });
+  const input = el('input', { class: 'field', type: 'search', placeholder: 'Buscar en nombres, textos y actas…', value: state.search, 'aria-label': 'Buscar',
+    oninput: () => { state.search = input.value; ask(); update(); } });
   const list = el('div', { class: 'list' });
   const counter = el('span', { class: 'muted small' });
+  let found = null, foundFor = '', timer = null;   // resultados del servidor para la búsqueda foundFor
   root.append(
     el('div', { class: 'upload-head' }, el('h1', {}, 'Historial'), counter),
     el('div', { class: 'toolbar' }, el('div', { class: 'search' }, icon('search', 16), input)),
     list,
   );
 
+  // La búsqueda la hace el servidor: también dentro de las actas, sin tildes y con todas las palabras en cualquier orden
+  function ask() {
+    clearTimeout(timer);
+    const q = state.search.trim();
+    if (q.length < 2) { found = null; foundFor = ''; return; }
+    timer = setTimeout(async () => {
+      try {
+        const result = await api(`/api/buscar?q=${encodeURIComponent(q)}`);
+        if (state.search.trim() !== q) return;
+        found = result; foundFor = q;
+        update();
+      } catch (err) { console.warn(err); }
+    }, 250);
+  }
+
   function update() {
-    const q = state.search.trim().toLowerCase();
-    const items = q
-      ? state.entries.filter((e) => e.nombre.toLowerCase().includes(q) || (e.texto || '').toLowerCase().includes(q))
-      : state.entries;
-    counter.textContent = q ? `${items.length} de ${state.entries.length}` : `${state.entries.length} transcripciones`;
+    const q = state.search.trim();
     if (!state.loaded) { list.replaceChildren(el('p', { class: 'empty' }, 'Cargando…')); return; }
+    let items = state.entries, words = [];
+    if (q) {
+      if (found && foundFor === q) {
+        const hits = new Map(found.resultados.map((r) => [r.id, r]));
+        items = state.entries.filter((e) => hits.has(e.id)).map((e) => ({ ...e, ...hits.get(e.id) }));
+        words = found.palabras;
+      } else {                                       // mientras responde el servidor: el filtro de siempre
+        const f = fold(q);
+        items = state.entries.filter((e) => fold(e.nombre).includes(f) || fold(e.texto || '').includes(f));
+        words = [f];
+      }
+    }
+    counter.textContent = q ? `${items.length} de ${state.entries.length}` : `${state.entries.length} ${state.entries.length === 1 ? 'transcripción' : 'transcripciones'}`;
     if (!items.length) {
       list.replaceChildren(el('div', { class: 'empty card' }, icon('inbox', 36),
-        el('p', {}, q ? 'Ninguna transcripción coincide con la búsqueda.' : 'Todavía no hay transcripciones.'),
+        el('p', {}, q ? 'Ninguna transcripción ni acta coincide con la búsqueda.' : 'Todavía no hay transcripciones.'),
         q ? null : el('a', { class: 'btn btn-primary', href: '#/transcribir' }, 'Transcribir un audio')));
       return;
     }
@@ -396,35 +515,40 @@ function viewHistory(root) {
     for (const e of items) {
       const day = dayLabel(e.creado);
       if (day !== lastDay) { rows.push(el('div', { class: 'group-label' }, day)); lastDay = day; }
-      rows.push(historyRow(e, q));
+      rows.push(historyRow(e, words));
     }
     list.replaceChildren(...rows);
   }
 
-  function historyRow(e, q) {
-    let preview = e.vista_previa || '';
-    if (q && e.texto && !e.nombre.toLowerCase().includes(q)) {
-      const i = e.texto.toLowerCase().indexOf(q);
-      if (i >= 0) preview = (i > 40 ? '…' : '') + e.texto.slice(Math.max(0, i - 40), i + 120);
+  function historyRow(e, words) {
+    let preview = e.vista_previa || '', where = null;
+    if (words.length && e.fragmento) {
+      preview = highlightWords(e.fragmento, words);
+      if (e.coincide_en === 'acta') where = el('span', { class: 'chip' }, icon('acta', 13), 'En el acta');
+    } else if (words.length && e.texto && !fold(e.nombre).includes(words[0])) {
+      const i = fold(e.texto).indexOf(words[0]);
+      if (i >= 0) preview = highlightWords((i > 40 ? '…' : '') + e.texto.slice(Math.max(0, i - 40), i + 120), words);
     }
     const info = progressInfo(e);
     return el('a', { class: 'item', href: `#/t/${e.id}` },
-      el('span', { class: 'item-icon' }, icon('file')),
+      el('span', { class: 'item-icon' }, icon(e.mia === false ? 'share' : 'file')),
       el('div', { class: 'item-main' },
-        el('div', { class: 'item-title' }, e.nombre),
+        el('div', { class: 'item-title' }, words.length ? highlightWords(e.nombre, words) : e.nombre),
         el('div', { class: 'item-meta' },
           el('span', { title: dateFmt.format(new Date(e.creado)) }, icon('cal', 14), fmtWhen(e.creado)),
           e.duracion ? el('span', {}, icon('clock', 14), fmtDuration(e.duracion)) : null,
           e.idioma ? el('span', {}, icon('globe', 14), LANG_NAMES[e.idioma] || e.idioma) : null,
-          el('span', {}, ORIGINS[e.origen] || e.origen),
+          e.mia === false ? el('span', {}, icon('share', 14), `Compartida por ${e.compartida_por}`) : el('span', {}, ORIGINS[e.origen] || e.origen),
+          e.hablantes && e.hablantes.length ? el('span', {}, icon('users', 14), people(e.hablantes.length)) : null,
           e.editado ? el('span', {}, icon('edit', 14), 'Editada') : null),
         isActive(e) || e.estado === 'error'
           ? el('div', { class: 'item-preview' }, info.text)
-          : preview ? el('div', { class: 'item-preview' }, preview) : null,
+          : preview ? el('div', { class: 'item-preview' }, where, preview) : null,
         isActive(e) ? progressBar(info.frac) : null),
       el('div', { class: 'item-side' }, statusChip(e), actaButton(e)));
   }
 
+  ask();
   update();
   input.focus({ preventScroll: true });
   return { name: 'historial', update };
@@ -438,6 +562,7 @@ function viewDetail(root, id, openActaForm) {
   let actaFormOpen = false;
   const actaBtnSlot = el('div', { class: 'slot' });   // botón Ver acta / Crear acta, dentro de las acciones
   const actaSlot = el('div', {});                      // formulario, progreso o error del acta
+  const sideSlot = el('div', {});                      // compartir o poner nombre a las voces
   try { follow = localStorage.getItem('seguir') !== 'no'; } catch (e) { /* */ }
 
   root.append(el('a', { class: 'back', href: '#/historial' }, icon('back', 16), 'Historial'));
@@ -466,7 +591,8 @@ function viewDetail(root, id, openActaForm) {
       el('span', {}, icon('cal', 14), dateFmt.format(new Date(e.creado))),
       e.duracion ? el('span', {}, icon('clock', 14), fmtDuration(e.duracion)) : null,
       e.idioma ? el('span', {}, icon('globe', 14), LANG_NAMES[e.idioma] || e.idioma) : null,
-      el('span', {}, ORIGINS[e.origen] || e.origen),
+      e.mia === false ? el('span', {}, icon('share', 14), `Compartida por ${e.compartida_por}`) : el('span', {}, ORIGINS[e.origen] || e.origen),
+      e.hablantes && e.hablantes.length ? el('span', {}, icon('users', 14), people(e.hablantes.length)) : null,
       e.editado && e.modificado ? el('span', {}, icon('edit', 14), `Editada ${fmtWhen(e.modificado)}`) : null);
     const titleBox = el('div', { class: 'detail-title' }, el('h1', {}, e.nombre), meta);
     const head = el('div', { class: 'detail-head' }, titleBox);
@@ -477,30 +603,48 @@ function viewDetail(root, id, openActaForm) {
     }
 
     head.append(actions(e, titleBox));
-    audio = el('audio', { controls: true, preload: 'metadata', src: `/api/transcripciones/${e.id}/audio` });
+    // Las transcripciones de llamadas no tienen grabación: solo el texto. El audio se borra pasados unos días.
+    audio = e.archivo_audio ? el('audio', { controls: true, preload: 'metadata', src: `/api/transcripciones/${e.id}/audio` }) : null;
     const speed = el('select', { class: 'field', 'aria-label': 'Velocidad', onchange: () => { audio.playbackRate = Number(speed.value); } },
       ['0.75', '1', '1.25', '1.5', '2'].map((v) => el('option', { value: v, selected: v === '1' }, `${v.replace('.', ',')}×`)));
     const followBox = el('input', { type: 'checkbox', checked: follow,
       onchange: () => { follow = followBox.checked; try { localStorage.setItem('seguir', follow ? 'si' : 'no'); } catch (err) { /* */ } } });
-    const player = el('div', { class: 'player' }, audio,
+    const player = audio ? el('div', { class: 'player' }, audio,
       el('div', { class: 'player-opts' },
         el('label', { class: 'inline' }, 'Velocidad', speed),
-        el('label', { class: 'inline' }, followBox, 'Seguir el audio')));
+        el('label', { class: 'inline' }, followBox, 'Seguir el audio')))
+      : el('p', { class: 'muted small' }, icon('info', 16), e.audio_borrado
+        ? ` El audio se borró automáticamente el ${dateFmt.format(new Date(e.audio_borrado))}: el texto, el acta y las descargas se conservan.`
+        : ' Transcripción hecha en directo durante la llamada: el audio no se graba.');
+    const notes = [];
+    if (e.mia === false) {
+      notes.push(el('p', { class: 'notice' }, icon('share', 16), el('span', {},
+        `${e.compartida_por} ha compartido esta transcripción contigo: puedes leerla, escucharla y descargarla, pero no cambiarla.`)));
+    }
+    if (e.audio_caduca && e.mia !== false) {
+      notes.push(el('p', { class: 'muted small audio-expiry' }, icon('clock', 14),
+        ` El audio se borrará automáticamente el ${dayFmt.format(new Date(e.audio_caduca))} (el texto y el acta se quedan).`));
+    }
+    if (e.aviso) notes.push(el('p', { class: 'notice' }, icon('info', 16), el('span', {}, e.aviso)));
 
     const transcript = el('div', { class: 'card transcript', id: 'transcript' });
     if (!e.segmentos.length) transcript.append(el('p', { class: 'empty' }, 'No se detectó voz en este audio.'));
     e.segmentos.forEach((s, i) => {
       const text = el('span', { class: 'seg-text' }, s.texto);
-      const row = el('div', { class: 'seg', 'data-i': i },
-        el('button', { class: 'seg-time', type: 'button', title: 'Escuchar desde aquí', onclick: (ev) => { ev.stopPropagation(); seek(i); } }, fmtClock(s.inicio)),
-        text);
+      // Quién habla: solo cuando cambia de persona, para que se lea como una conversación
+      const who = s.hablante && (i === 0 || e.segmentos[i - 1].hablante !== s.hablante)
+        ? el('span', { class: voiceClass(e, s.hablante) }, s.hablante) : null;
+      const row = el('div', { class: `seg${s.hablante ? ' with-voice' : ''}${who ? ' new-voice' : ''}`, 'data-i': i },
+        audio ? el('button', { class: 'seg-time', type: 'button', title: 'Escuchar desde aquí', onclick: (ev) => { ev.stopPropagation(); seek(i); } }, fmtClock(s.inicio))
+          : el('span', { class: 'seg-time' }, fmtClock(s.inicio)),
+        el('div', { class: 'seg-body' }, who, text));
       row.addEventListener('click', () => { if (!state.editing) seek(i); });
       segEls.push({ row, text });
       transcript.append(row);
     });
 
-    audio.addEventListener('timeupdate', () => highlight(audio.currentTime));
-    body.replaceChildren(head, actaSlot, player, el('div', { id: 'edit-slot' }), transcript);
+    if (audio) audio.addEventListener('timeupdate', () => highlight(audio.currentTime));
+    body.replaceChildren(head, ...notes, actaSlot, sideSlot, player, el('div', { id: 'edit-slot' }), transcript);
     if (openActaForm && !e.acta && !actaBusy(e)) actaFormOpen = true;
     openActaForm = false;
     paintActa();
@@ -509,6 +653,7 @@ function viewDetail(root, id, openActaForm) {
   // --- Acta: botón, formulario para crearla, progreso y errores ---
   function paintActa() {
     const e = state.detail;
+    if (e.mia === false && !e.acta) { actaBtnSlot.replaceChildren(); actaSlot.replaceChildren(); return; }
     if (e.acta) {
       actaBtnSlot.replaceChildren(el('a', { class: 'btn btn-primary', href: `#/t/${e.id}/acta` }, icon('acta', 16), 'Ver acta'));
       actaSlot.replaceChildren();
@@ -575,12 +720,234 @@ function viewDetail(root, id, openActaForm) {
     const menuBtn = el('button', { class: 'btn', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false',
       onclick: (ev) => { ev.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute('aria-expanded', String(!menu.hidden)); } },
     icon('down', 16), 'Descargar');
+    const copy = el('button', { class: 'btn', type: 'button', onclick: () => copyText(e) }, icon('copy', 16), 'Copiar');
+    const askBtn = el('button', { class: 'btn', type: 'button', title: 'Hacer preguntas a la IA sobre lo que se dijo', onclick: () => toggleSide('preguntar') },
+      icon('chat', 16), 'Preguntar');
+    if (e.mia === false) return el('div', { class: 'actions' }, actaBtnSlot, askBtn, copy, el('div', { class: 'menu' }, menuBtn, menu));
+    const shared = (e.compartida_en || []).length;
     return el('div', { class: 'actions' },
       actaBtnSlot,
-      el('button', { class: 'btn', type: 'button', onclick: () => copyText(e) }, icon('copy', 16), 'Copiar'),
+      askBtn,
+      el('button', { class: 'btn', type: 'button', title: 'Compartir en un chat o un grupo', onclick: () => toggleSide('compartir') },
+        icon('share', 16), shared ? `Compartida (${shared})` : 'Compartir'),
+      copy,
       el('div', { class: 'menu' }, menuBtn, menu),
+      e.hablantes && e.hablantes.length ? el('button', { class: 'btn', type: 'button', title: 'Poner nombre a cada voz', onclick: () => toggleSide('voces') },
+        icon('users', 16), 'Nombres') : null,
       el('button', { class: 'btn', type: 'button', onclick: () => startEdit(titleBox) }, icon('edit', 16), 'Editar'),
       el('button', { class: 'btn btn-danger', type: 'button', onclick: () => remove(e) }, icon('trash', 16), 'Borrar'));
+  }
+
+  // --- Paneles: compartir y nombres de las voces ---
+  let side = null;
+  function toggleSide(name) {
+    side = side === name ? null : name;
+    paintSide();
+  }
+  function paintSide() {
+    if (side === 'compartir') sideSlot.replaceChildren(sharePanel(state.detail));
+    else if (side === 'voces') sideSlot.replaceChildren(voicesPanel(state.detail));
+    else if (side === 'preguntar') sideSlot.replaceChildren(askPanel(state.detail));
+    else sideSlot.replaceChildren();
+  }
+
+  function sharePanel(e) {
+    const sharedIn = new Set((e.compartida_en || []).map((c) => c.id));
+    const convs = chat.list.filter((c) => c.estado === 'activo' && !(c.tipo === 'directo' && c.otro && c.otro.estado !== 'activo'));
+    const done = (fresh) => { Object.assign(state.detail, fresh); render(); side = 'compartir'; paintSide(); poll(); };
+    const row = (c) => {
+      const on = sharedIn.has(c.id);
+      return el('div', { class: 'share-row' },
+        el('span', { class: 'item-icon' }, icon(c.tipo === 'grupo' ? 'users' : 'user', 16)),
+        el('div', { class: 'grow' }, el('strong', {}, c.nombre),
+          el('div', { class: 'muted small' }, c.tipo === 'grupo' ? `Grupo · ${people(c.miembros)}` : 'Chat')),
+        on
+          ? el('button', { class: 'btn btn-sm', type: 'button', onclick: async (ev) => {
+            ev.target.disabled = true;
+            try { done(await api(`/api/transcripciones/${e.id}/compartir/${c.id}`, { method: 'DELETE' })); toast(`Ya no está compartida con ${c.nombre}`); } catch (err) { toast(err.message); ev.target.disabled = false; }
+          } }, icon('check', 14), 'Compartida · Quitar')
+          : el('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async (ev) => {
+            ev.target.disabled = true;
+            try { done(await api(`/api/transcripciones/${e.id}/compartir`, sendJson('POST', { conv: c.id }))); toast(`Compartida con ${c.nombre}`); } catch (err) { toast(err.message); ev.target.disabled = false; }
+          } }, icon('share', 14), 'Compartir'));
+    };
+    return el('div', { class: 'card side-panel' },
+      el('div', { class: 'side-head' },
+        el('div', { class: 'grow' }, el('strong', {}, 'Compartir en un chat o un grupo'),
+          el('p', { class: 'muted small', style: 'margin:4px 0 0' }, 'Se envía un mensaje con el enlace. Quienes estén en ese chat o grupo podrán leerla, escucharla, ver el acta y descargarla, pero no cambiarla. Puedes dejar de compartirla cuando quieras.')),
+        el('button', { class: 'icon-btn', type: 'button', title: 'Cerrar', 'aria-label': 'Cerrar', onclick: () => toggleSide(null) }, icon('x', 18))),
+      convs.length ? el('div', { class: 'share-list' }, convs.map(row))
+        : el('p', { class: 'muted small' }, 'Aún no tienes chats ni grupos. Empieza uno en ', el('a', { href: '#/chat' }, 'Chat'), ' o en ', el('a', { href: '#/grupos' }, 'Grupos'), '.'));
+  }
+
+  function voicesPanel(e) {
+    const inputs = e.hablantes.map((h) => el('input', { class: 'field', value: h, maxlength: 60, 'aria-label': `Nombre de ${h}` }));
+    const play = (h) => {
+      const first = e.segmentos.find((x) => x.hablante === h);
+      if (first && audio) { audio.currentTime = first.inicio; audio.play().catch(() => {}); }
+    };
+    const save = el('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      save.disabled = true;
+      const names = Object.fromEntries(e.hablantes.map((h, i) => [h, inputs[i].value.trim()]).filter(([h, v]) => v && v !== h));
+      try {
+        state.detail = await api(`/api/transcripciones/${e.id}`, sendJson('PUT', { hablantes: names }));
+        side = null;
+        render();
+        toast('Nombres guardados');
+        poll();
+      } catch (err) { save.disabled = false; toast(err.message); }
+    } }, icon('check', 16), 'Guardar nombres');
+    return el('div', { class: 'card side-panel' },
+      el('div', { class: 'side-head' },
+        el('div', { class: 'grow' }, el('strong', {}, 'Nombres de las voces'),
+          el('p', { class: 'muted small', style: 'margin:4px 0 0' }, 'Pon el nombre de cada persona: se cambia en todo el texto, en las descargas y en el acta que crees después. Pulsa ▶ para escuchar la primera vez que habla.')),
+        el('button', { class: 'icon-btn', type: 'button', title: 'Cerrar', 'aria-label': 'Cerrar', onclick: () => toggleSide(null) }, icon('x', 18))),
+      el('div', { class: 'voices-form' }, e.hablantes.map((h, i) => el('div', { class: 'voice-row' },
+        el('span', { class: voiceClass(e, h) }, h),
+        inputs[i],
+        audio ? el('button', { class: 'icon-btn', type: 'button', title: `Escuchar a ${h}`, 'aria-label': `Escuchar a ${h}`, onclick: () => play(h) }, '▶') : null))),
+      el('div', { class: 'actions' }, save));
+  }
+
+  // --- Preguntar a la IA sobre la transcripción ---
+  // La conversación se guarda en esta pestaña (sessionStorage): sigue ahí al volver a la transcripción
+  const askKey = `preguntas-${id}`;
+  let askMsgs = [];
+  try { askMsgs = JSON.parse(sessionStorage.getItem(askKey) || '[]'); } catch (err) { /* */ }
+  let asking = null;   // { abort } mientras la IA responde
+  let askView = null;  // el panel abierto ahora (se vuelve a crear al cerrarlo y abrirlo)
+  function saveAsk() {
+    try { sessionStorage.setItem(askKey, JSON.stringify(askMsgs.filter((m) => m.texto).slice(-30))); } catch (err) { /* */ }
+  }
+
+  function askPanel(e) {
+    const list = el('div', { class: 'ask-list', 'aria-live': 'polite' });
+    const input = el('textarea', { class: 'field ask-input', rows: 1, maxlength: 1000, placeholder: 'Escribe tu pregunta…',
+      'aria-label': 'Pregunta', onkeydown: (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send(); } },
+      oninput: () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; input.style.overflowY = input.scrollHeight > 140 ? 'auto' : 'hidden'; } });
+    const sendBtn = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => (asking ? asking.abort() : send()) });
+    const clear = el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+      if (asking) asking.abort();
+      askMsgs = []; saveAsk(); paint();
+    } }, icon('trash', 14), 'Borrar la conversación');
+    const examples = e.origen === 'llamada' || (e.hablantes && e.hablantes.length)
+      ? ['¿Quién se encarga de cada tarea?', '¿Qué se decidió?', '¿Qué fechas o plazos se dijeron?', '¿Quién habló de dinero o precios?']
+      : ['¿De qué se habló?', '¿Qué se decidió?', '¿Qué fechas o plazos se dijeron?', '¿Hay tareas pendientes?'];
+
+    function bubble(m) {
+      const box = el('div', { class: `ask-msg ${m.rol === 'usuario' ? 'mine' : 'ia'}${m.error ? ' error' : ''}` });
+      if (m.rol === 'usuario') box.append(m.texto);
+      else fillAnswer(box, m);
+      return box;
+    }
+    function fillAnswer(box, m) {
+      box.replaceChildren();
+      if (m.texto) box.append(answerText(m.texto));
+      if (m.estado && !m.texto) box.append(el('span', { class: 'ask-wait' }, el('span', { class: 'dots' }, el('i'), el('i'), el('i')), m.estado));
+      if (m.error) box.append(el('span', {}, icon('info', 14), ' ', m.error));
+      if (m.parcial && !m.estado) box.append(el('div', { class: 'muted small ask-note' }, 'Conversación larga: la IA ha leído los fragmentos más relacionados con la pregunta.'));
+    }
+    // [12:05] -> botón que lleva a ese momento de la transcripción
+    function answerText(text) {
+      const out = el('div', { class: 'ask-text' });
+      const re = /\[(\d{1,2}(?::\d{2}){1,2})\]/g;
+      let last = 0, m;
+      while ((m = re.exec(text))) {
+        out.append(text.slice(last, m.index));
+        const secs = m[1].split(':').reduce((a, b) => a * 60 + Number(b), 0);
+        out.append(el('button', { class: 'ask-time', type: 'button', title: 'Ir a este momento', onclick: () => goTo(secs) }, m[1]));
+        last = re.lastIndex;
+      }
+      out.append(text.slice(last));
+      return out;
+    }
+    function paint() {
+      list.replaceChildren(...askMsgs.map(bubble));
+      if (!askMsgs.length) {
+        list.append(el('div', { class: 'ask-empty' },
+          el('p', { class: 'muted small' }, 'Por ejemplo:'),
+          el('div', { class: 'ask-examples' }, examples.map((q) => el('button', { class: 'chip-btn', type: 'button', onclick: () => send(q) }, q)))));
+      }
+      sendBtn.replaceChildren(...(asking ? [icon('stop', 14), 'Parar'] : [icon('send', 16), 'Preguntar']));
+      clear.hidden = !askMsgs.length;
+      list.scrollTop = list.scrollHeight;
+    }
+
+    async function send(text) {
+      const q = (text || input.value).trim();
+      if (!q || asking) return;
+      input.value = ''; input.style.height = '';
+      const historial = askMsgs.filter((m) => m.texto && !m.error).map((m) => ({ rol: m.rol, texto: m.texto }));
+      const answer = { rol: 'ia', texto: '', estado: 'Enviando…' };
+      askMsgs.push({ rol: 'usuario', texto: q }, answer);
+      const ctrl = new AbortController();
+      asking = { abort: () => ctrl.abort() };
+      paint();
+      const show = () => { if (askView && askView.list.isConnected) askView.last(answer); };
+      try {
+        const res = await fetch(`/api/transcripciones/${e.id}/preguntar`, { ...sendJson('POST', { pregunta: q, historial }), signal: ctrl.signal });
+        if (res.status === 401) throw new Error('Tu sesión ha caducado: recarga la página para entrar');
+        if (!res.ok) {
+          let msg = `Error ${res.status}`;
+          try { msg = (await res.json()).detail || msg; } catch (err) { /* */ }
+          throw new Error(msg);
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+            if (!line.trim()) continue;
+            const ev = JSON.parse(line);
+            if (ev.t === 'estado') { answer.estado = ev.texto; if (ev.parcial != null) answer.parcial = ev.parcial; }
+            else if (ev.t === 'texto') { answer.texto += ev.d; answer.estado = 'escribiendo'; }
+            else if (ev.t === 'fin') { answer.estado = null; answer.parcial = ev.parcial; }
+            else if (ev.t === 'error') { answer.estado = null; answer.error = ev.texto; }
+            if (ev.t !== 'espera') show();
+          }
+        }
+        if (answer.estado) { answer.estado = null; if (!answer.texto) answer.error = 'La respuesta se cortó. Prueba otra vez.'; }
+      } catch (err) {
+        answer.estado = null;
+        if (err.name === 'AbortError') { if (!answer.texto) answer.error = 'Pregunta cancelada.'; }
+        else answer.error = err.message;
+      }
+      answer.texto = answer.texto.trim();
+      asking = null;
+      saveAsk();
+      if (askView && askView.list.isConnected) askView.paint();
+      if (document.hidden && answer.texto) notify('Respuesta lista', e.nombre, `#/t/${e.id}`, `pregunta-${e.id}`);
+    }
+
+    askView = { list, paint, last: (m) => { if (list.lastChild) fillAnswer(list.lastChild, m); list.scrollTop = list.scrollHeight; } };
+    paint();
+    setTimeout(() => input.focus(), 0);
+    return el('div', { class: 'card side-panel ask-panel' },
+      el('div', { class: 'side-head' },
+        el('div', { class: 'grow' }, el('strong', {}, 'Preguntar sobre esta conversación'),
+          el('p', { class: 'muted small', style: 'margin:4px 0 0' }, 'Una IA instalada en este ordenador lee la transcripción y te responde con quién lo dijo y en qué momento (pulsa el minuto para ir allí). La primera respuesta tarda un poco más mientras lee el texto; puede equivocarse si la transcripción tiene errores.')),
+        el('button', { class: 'icon-btn', type: 'button', title: 'Cerrar', 'aria-label': 'Cerrar', onclick: () => toggleSide(null) }, icon('x', 18))),
+      list,
+      el('div', { class: 'ask-form' }, input, sendBtn),
+      el('div', { class: 'ask-foot' }, clear));
+  }
+
+  // Lleva a un momento de la transcripción: lo marca y, si hay audio, lo reproduce desde ahí
+  function goTo(secs) {
+    const segs = state.detail.segmentos;
+    let i = segs.findIndex((s) => s.fin > secs + 0.5);
+    if (i < 0) i = segs.length - 1;
+    while (i > 0 && segs[i].inicio > secs + 0.5) i--;
+    if (i < 0 || !segEls[i]) return;
+    const row = segEls[i].row;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+    if (audio) seek(i);
   }
 
   function exportLink(e, fmt, label, hint) {
@@ -614,7 +981,7 @@ function viewDetail(root, id, openActaForm) {
   }
 
   async function copyText(e) {
-    const text = state.detail.segmentos.map((s) => s.texto).filter(Boolean).join('\n');
+    const text = state.detail.segmentos.filter((s) => s.texto).map(segLine).join('\n');
     try {
       await navigator.clipboard.writeText(text);
     } catch (err) {
@@ -756,13 +1123,16 @@ function viewActa(root, id) {
         el('div', { class: 'item-meta', style: 'margin-top:6px' },
           el('span', {}, icon('cal', 14), dateFmt.format(new Date(acta.creado))),
           entry.duracion ? el('span', {}, icon('clock', 14), fmtDuration(entry.duracion)) : null,
-          el('span', {}, icon('file', 14), entry.archivo_original))),
+          el('span', {}, icon('file', 14), entry.archivo_original),
+          acta.partes ? el('span', { title: 'La reunión era larga: se resumió por partes y luego se unieron' }, icon('acta', 14), `Resumida en ${acta.partes} partes`) : null,
+          entry.mia === false ? el('span', {}, icon('share', 14), `Compartida por ${entry.compartida_por}`) : null)),
       el('div', { class: 'actions' },
         el('a', { class: 'btn btn-primary', href: exportUrl('docx'), download: '' }, icon('down', 16), 'Descargar Word'),
         el('a', { class: 'btn', href: exportUrl('md'), download: '' }, icon('down', 16), 'Markdown (.md)'),
         el('button', { class: 'btn', type: 'button', onclick: () => copyActa(exportUrl('md')) }, icon('copy', 16), 'Copiar'),
-        notionBtnSlot,
-        el('button', { class: 'btn', type: 'button', onclick: openMail }, icon('mail', 16), 'Enviar por correo')));
+        // Notion y el correo usan la configuración de quien creó la transcripción: solo para esa persona
+        entry.mia === false ? null : notionBtnSlot,
+        entry.mia === false ? null : el('button', { class: 'btn', type: 'button', onclick: openMail }, icon('mail', 16), 'Enviar por correo')));
 
     const section = (title, ...content) => el('section', { class: 'acta-section' }, el('h2', {}, title), ...content);
     const bullets = (values, empty) => (values.length
@@ -959,6 +1329,125 @@ function viewActa(root, id) {
   return { name: 'acta' };
 }
 
+// --- Vista: Mi cuenta (y gestión de cuentas para el administrador) -------------
+
+const ACCOUNT_STATES = { activa: ['ok', 'Activa'], pendiente: ['wait', 'Pendiente'], desactivada: ['err', 'Desactivada'] };
+const sendJson = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+function viewAccount(root) {
+  const me = state.user;
+  const password = (label, autocomplete) => {
+    const input = el('input', { class: 'field', type: 'password', autocomplete, maxlength: 200, required: true });
+    return [input, el('label', { class: 'form-row' }, label, input)];
+  };
+  const [current, currentRow] = password('Contraseña actual', 'current-password');
+  const [fresh, freshRow] = password('Nueva contraseña (al menos 8 caracteres)', 'new-password');
+  const [repeat, repeatRow] = password('Repite la nueva contraseña', 'new-password');
+  const msg = el('p', { class: 'form-msg', role: 'alert', hidden: true });
+  const form = el('form', { class: 'form account-form', onsubmit: async (ev) => {
+    ev.preventDefault();
+    msg.hidden = true;
+    try {
+      if (fresh.value !== repeat.value) throw new Error('Las dos contraseñas nuevas no coinciden');
+      await api('/api/cuentas/yo/clave', sendJson('PUT', { actual: current.value, nueva: fresh.value }));
+      form.reset();
+      toast('Contraseña cambiada');
+    } catch (err) { msg.textContent = err.message; msg.hidden = false; }
+  } }, currentRow, freshRow, repeatRow, msg, el('button', { class: 'btn btn-primary', type: 'submit' }, 'Cambiar contraseña'));
+
+  root.append(
+    el('section', { class: 'card' },
+      el('div', { class: 'upload-head' },
+        el('div', {}, el('h1', {}, me.nombre), el('div', { class: 'muted small' }, `${me.usuario}${me.rol === 'admin' ? ' · Administrador' : ''}`)),
+        el('button', { class: 'btn', type: 'button', onclick: logout }, 'Cerrar sesión'))),
+    el('h2', { class: 'section-title' }, 'Vocabulario'),
+    vocabularyCard(),
+    el('h2', { class: 'section-title' }, 'En este dispositivo'),
+    el('section', { class: 'card device-card' }, installRow(), notificationsRow()),
+    el('h2', { class: 'section-title' }, 'Cambiar contraseña'),
+    el('section', { class: 'card' }, form));
+  if (me.rol !== 'admin') return { name: 'cuenta' };
+
+  const list = el('div', { class: 'list' }, el('p', { class: 'empty' }, 'Cargando…'));
+  const temp = el('p', { class: 'card', hidden: true });
+  root.append(el('h2', { class: 'section-title' }, 'Cuentas'), temp, list);
+
+  async function load() {
+    try { list.replaceChildren(...(await api('/api/cuentas')).map(row)); } catch (err) { toast(err.message); }
+  }
+  const run = (question, path, options, done) => async () => {
+    if (question && !confirm(question)) return;
+    try { const result = await api(path, options); if (done) done(result); } catch (err) { toast(err.message); }
+    load();
+  };
+  const button = (text, cls, onclick) => el('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick }, text);
+
+  function row(u) {
+    const [cls, text] = ACCOUNT_STATES[u.estado];
+    const path = `/api/cuentas/${u.id}`;
+    const setActive = (activa, question) => run(question, path, sendJson('PUT', { activa }));
+    let actions = [];
+    if (u.estado === 'pendiente') {
+      actions = [button('Aprobar', 'btn-primary', setActive(true)),
+        button('Rechazar', 'btn-danger', run(`¿Rechazar la cuenta de ${u.nombre}?`, path, { method: 'DELETE' }))];
+    } else if (u.id !== me.id) {
+      actions = [
+        button('Nueva contraseña', '', run(`¿Crear una contraseña nueva para ${u.nombre}? La actual dejará de funcionar.`, `${path}/clave`, { method: 'POST' }, ({ clave }) => {
+          temp.replaceChildren(`Contraseña temporal de ${u.nombre}: `, el('strong', { class: 'temp-pass' }, clave),
+            el('span', { class: 'muted small' }, ' · Cópiala ahora: no se volverá a mostrar. Podrá cambiarla en «Mi cuenta».'));
+          temp.hidden = false;
+        })),
+        u.estado === 'activa'
+          ? button('Desactivar', 'btn-danger', setActive(false, `¿Desactivar la cuenta de ${u.nombre}? No podrá entrar, pero sus transcripciones se conservan.`))
+          : button('Reactivar', '', setActive(true))];
+    }
+    return el('div', { class: 'card' },
+      el('div', { class: 'upload-head', style: 'margin:0' },
+        el('div', { class: 'item-main' }, el('strong', {}, u.nombre),
+          el('div', { class: 'muted small' }, `${u.usuario}${u.rol === 'admin' ? ' · Administrador' : ''} · desde ${fmtWhen(u.creado)}`)),
+        el('div', { class: 'account-actions' }, el('span', { class: `chip ${cls}` }, el('span', { class: 'dot' }), text), ...actions)));
+  }
+
+  load();
+  return { name: 'cuenta' };
+}
+
+// Palabras que Whisper debe conocer: nombres de personas, clientes, productos, siglas…
+function vocabularyCard() {
+  const area = el('textarea', { class: 'field', rows: 4, id: 'vocabulario', placeholder: 'Laura Gómez, Zaragoza, ERP, Acme Logística…', disabled: true });
+  const msg = el('span', { class: 'muted small' });
+  const save = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, onclick: async () => {
+    save.disabled = true;
+    try {
+      const words = area.value.split(/[,\n;]/).map((w) => w.trim()).filter(Boolean);
+      const result = await api('/api/vocabulario', sendJson('PUT', { palabras: words }));
+      area.value = result.palabras.join(', ');
+      msg.textContent = `${result.palabras.length} de ${result.max} palabras`;
+      toast('Vocabulario guardado');
+    } catch (err) { toast(err.message); }
+    save.disabled = false;
+  } }, icon('check', 16), 'Guardar vocabulario');
+  api('/api/vocabulario').then((v) => {
+    area.value = v.palabras.join(', ');
+    msg.textContent = `${v.palabras.length} de ${v.max} palabras`;
+    area.disabled = save.disabled = false;
+  }).catch((err) => toast(err.message));
+  return el('section', { class: 'card' },
+    el('label', { class: 'form-row', for: 'vocabulario' },
+      el('span', {}, 'Nombres y términos que sueles decir, separados por comas. La transcripción los escribirá bien más a menudo, en tus audios y en lo que digas en las llamadas.'),
+      area),
+    el('div', { class: 'account-actions' }, msg, save));
+}
+
+async function logout() {
+  if (state.uploads.some((u) => !u.error) && !confirm('Hay audios sin terminar de subir. ¿Salir igualmente?')) return;
+  try { await api('/api/sesion', { method: 'DELETE' }); } catch (err) { toast(err.message); return; }
+  try { sessionStorage.removeItem('sesion'); } catch (e) { /* */ }
+  state.uploads = [];
+  location.hash = '';
+  location.reload();
+}
+
 // --- Navegación -----------------------------------------------------------------
 
 let lastHash = location.hash;
@@ -989,13 +1478,23 @@ function route() {
     lastHash = location.hash;
     view = viewDetail(root, id, true);
   } else if (name === 't' && id) view = viewDetail(root, id);
+  else if (name === 'cuenta') view = viewAccount(root);
+  else if (name === 'chat') view = viewChats(root, 'directo');
+  else if (name === 'grupos') view = viewChats(root, 'grupo');
+  else if (name === 'c' && id && sub === 'grupo') view = viewGroup(root, id);
+  else if (name === 'c' && id) view = viewConversation(root, id);
   else if (name === 'historial') view = viewHistory(root);
+  else if (name === 'llamadas') view = viewCalls(root);
   else view = viewTranscribe(root);
+
+  if (view.chatUpdate) pollChat();
 
   const tab = view.name === 'detalle' || view.name === 'acta' ? 'historial' : view.name;
   document.querySelectorAll('.tab').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  const account = document.getElementById('account-btn');
+  if (tab === 'cuenta') account.setAttribute('aria-current', 'page'); else account.removeAttribute('aria-current');
 }
 
 // --- Tema claro / oscuro ----------------------------------------------------------
@@ -1020,7 +1519,18 @@ document.addEventListener('click', () => {
   document.querySelectorAll('[aria-haspopup]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
 });
 
-window.addEventListener('hashchange', route);
 paintThemeButton();
-route();
-poll();
+api('/api/sesion').then(({ usuario }) => {
+  if (!usuario) { location.reload(); return; }
+  state.user = usuario;
+  document.getElementById('account-btn').title = `Mi cuenta (${usuario.nombre})`;
+  document.getElementById('account-name').textContent = usuario.nombre;
+  document.getElementById('account-user').textContent = usuario.rol === 'admin' ? `${usuario.usuario} · Administrador` : usuario.usuario;
+  document.getElementById('account-initials').textContent =
+    usuario.nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  window.addEventListener('hashchange', route);
+  route();
+  poll();
+  pollChat();
+  callsInit();
+}).catch((err) => toast(err.message));

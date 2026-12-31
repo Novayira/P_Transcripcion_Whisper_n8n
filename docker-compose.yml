@@ -69,6 +69,9 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:9000:9000"
+    environment:
+      # Days after which the audio files are deleted (text, minutes and exports stay). 0 = never
+      - AUDIO_DIAS=90
     volumes:
       - whisper_storage:/root/.cache/whisper
       - ./shared-data:/shared

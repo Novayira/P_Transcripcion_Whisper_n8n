@@ -52,7 +52,7 @@ Comprueba que hay instalación (`.env` e imagen `transcriptor-whisper`; si falta
 `docker compose stop`: apaga los contenedores sin borrar nada. Docker Desktop sigue abierto (se puede cerrar desde el icono de la ballena).
 
 ## `desinstalar.ps1`
-Pide escribir `SI` y ejecuta `docker compose down -v --rmi all` (contenedores, volúmenes e imágenes del proyecto, ~7 GB) y borra `.env`. **No** toca `shared-data` (historial y `.txt`) ni desinstala Docker Desktop: al reinstalar, el historial vuelve a aparecer.
+Pide escribir `SI` y ejecuta `docker compose down -v --rmi all` (contenedores, volúmenes e imágenes del proyecto, ~14 GB) y borra `.env`. **No** toca `shared-data` (historial y `.txt`) ni desinstala Docker Desktop: al reinstalar, el historial vuelve a aparecer.
 
 ## `crear-zip.ps1` (para quien mantiene el proyecto)
 
